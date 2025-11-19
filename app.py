@@ -1,0 +1,547 @@
+import streamlit as st
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+import numpy as np
+
+# Configuração da página
+st.set_page_config(
+    page_title="Dashboard Rankings - IBID, CLP, FIEC",
+    page_icon="📊",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+# CSS customizado
+st.markdown("""
+<style>
+    .main-header {
+        font-size: 2.5rem;
+        font-weight: bold;
+        color: #1e40af;
+        margin-bottom: 0.5rem;
+    }
+    .sub-header {
+        font-size: 1.2rem;
+        color: #64748b;
+        margin-bottom: 2rem;
+    }
+    .metric-card {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        padding: 1.5rem;
+        border-radius: 10px;
+        color: white;
+        text-align: center;
+    }
+    .stTabs [data-baseweb="tab-list"] {
+        gap: 8px;
+    }
+    .stTabs [data-baseweb="tab"] {
+        height: 50px;
+        padding: 0 24px;
+        background-color: #f1f5f9;
+        border-radius: 8px 8px 0 0;
+        font-weight: 600;
+    }
+    .stTabs [aria-selected="true"] {
+        background-color: #3b82f6;
+        color: white;
+    }
+</style>
+""", unsafe_allow_html=True)
+
+# Mapeamento de regiões
+REGIOES = {
+    "Norte": ["AC", "AP", "AM", "PA", "RO", "RR", "TO"],
+    "Nordeste": ["AL", "BA", "CE", "MA", "PB", "PE", "PI", "RN", "SE"],
+    "Centro-Oeste": ["DF", "GO", "MS", "MT"],
+    "Sudeste": ["ES", "MG", "RJ", "SP"],
+    "Sul": ["PR", "RS", "SC"]
+}
+
+def get_regiao(uf):
+    """Retorna a região de uma UF"""
+    for regiao, ufs in REGIOES.items():
+        if uf in ufs:
+            return regiao
+    return "Desconhecida"
+
+# Hierarquia das instituições
+HIERARQUIA = {
+    "IBID": {
+        "Instituições": ["Ambiente institucional", "Ambiente regulatório", "Ambiente de negócios"],
+        "Capital Humano": ["Educação básica", "Ensino superior", "P&D"],
+        "Infraestrutura": ["TICs", "Infraestrutura geral", "Sustentabilidade"],
+        "Economia": ["Crédito", "Investimento", "Indústria, comércio e serviços"],
+        "Negócios": ["Força de trabalho qualificada", "Apoio à inovação", "Absorção de conhecimento"],
+        "Conhecimento e tecnologia": ["Criação de conhecimento", "Impacto do conhecimento", "Difusão do conhecimento"],
+        "Economia Criativa": ["Ativos intangíveis", "Bens e serviços criativos", "Criatividade online"]
+    },
+    "CLP": {
+        "Inovação": []  # CLP não tem dimensões
+    },
+    "FIEC": {
+        "Indice de Inovação dos Estados": [
+            "Capacidades", "Resultados"
+        ]
+    }
+}
+
+@st.cache_data
+def carregar_dados_excel(arquivo):
+    """Carrega todas as planilhas do Excel"""
+    try:
+        xls = pd.ExcelFile(arquivo)
+        dfs = {}
+        for sheet_name in xls.sheet_names:
+            df = pd.read_excel(arquivo, sheet_name=sheet_name)
+            # Tratar valores vazios e "-"
+            df = df.replace(['-', ''], np.nan)
+            dfs[sheet_name] = df
+        return dfs
+    except Exception as e:
+        st.error(f"Erro ao carregar arquivo: {e}")
+        return None
+
+def criar_grafico_ranking(df, coluna_nota, coluna_uf, titulo, cor='#3b82f6'):
+    """Cria gráfico de barras para ranking"""
+    df_sorted = df.sort_values(by=coluna_nota, ascending=False)
+    
+    fig = px.bar(
+        df_sorted,
+        x=coluna_uf,
+        y=coluna_nota,
+        title=titulo,
+        labels={coluna_uf: 'Estado', coluna_nota: 'Nota'},
+        color_discrete_sequence=[cor]
+    )
+    
+    fig.update_layout(
+        xaxis_tickangle=-45,
+        height=500,
+        showlegend=False,
+        hovermode='x unified'
+    )
+    
+    return fig
+
+def criar_grafico_comparacao_regional(df, coluna_uf, coluna_nota):
+    """Cria gráfico de média por região"""
+    df['Regiao'] = df[coluna_uf].apply(get_regiao)
+    df_regiao = df.groupby('Regiao')[coluna_nota].mean().reset_index()
+    df_regiao = df_regiao.sort_values(by=coluna_nota, ascending=False)
+    
+    fig = px.bar(
+        df_regiao,
+        x='Regiao',
+        y=coluna_nota,
+        title='Média de Notas por Região',
+        labels={'Regiao': 'Região', coluna_nota: 'Média'},
+        color='Regiao',
+        color_discrete_sequence=px.colors.qualitative.Set2
+    )
+    
+    fig.update_layout(height=400, showlegend=False)
+    return fig
+
+def criar_tabela_top10(df, coluna_posicao, coluna_uf, coluna_nota):
+    """Cria tabela com top 10"""
+    df['Regiao'] = df[coluna_uf].apply(get_regiao)
+    df_top = df.nsmallest(10, coluna_posicao)
+    
+    return df_top[[coluna_posicao, coluna_uf, 'Regiao', coluna_nota]].reset_index(drop=True)
+
+def criar_grafico_cascata_delta(df, coluna_uf, coluna_delta):
+    """Cria gráfico de cascata para delta de posição"""
+    df_sorted = df.sort_values(by=coluna_delta)
+    
+    fig = go.Figure(go.Waterfall(
+        name="Delta",
+        orientation="v",
+        measure=["relative"] * len(df_sorted),
+        x=df_sorted[coluna_uf].tolist(),
+        y=df_sorted[coluna_delta].tolist(),
+        connector={"line": {"color": "rgb(63, 63, 63)"}},
+    ))
+    
+    fig.update_layout(
+        title="Variação de Posição entre Anos",
+        showlegend=False,
+        height=500
+    )
+    
+    return fig
+
+# Título principal
+st.markdown('<h1 class="main-header">📊 Dashboard de Rankings</h1>', unsafe_allow_html=True)
+st.markdown('<p class="sub-header">Análise Comparativa: IBID, CLP e FIEC</p>', unsafe_allow_html=True)
+
+# Sidebar - Filtros
+st.sidebar.title("🔍 Filtros")
+
+# Upload de arquivo
+arquivo_excel = "Comparação IBID_CLP_FIEC (1).xlsx"
+
+# Inicializar dados
+dados_excel = carregar_dados_excel(arquivo_excel)
+
+xls = pd.ExcelFile(arquivo_excel)
+for sheet_name in xls.sheet_names:
+    df = pd.read_excel(arquivo_excel, sheet_name=sheet_name)
+
+
+# Filtros
+st.sidebar.markdown("---")
+instituicoes_disponiveis = ["IBID", "CLP", "FIEC"]
+instituicoes_selecionadas = st.sidebar.multiselect(
+    "🏛️ Instituições",
+    instituicoes_disponiveis,
+    default=[]
+)
+
+# Filtro de Pilares
+pilares_disponiveis = []
+if instituicoes_selecionadas:
+    for inst in instituicoes_selecionadas:
+        pilares_disponiveis.extend(list(HIERARQUIA[inst].keys()))
+    pilares_disponiveis = list(set(pilares_disponiveis))
+
+pilares_selecionados = st.sidebar.multiselect(
+    "📊 Pilares",
+    pilares_disponiveis,
+    default=[]
+)
+
+# Filtro de Dimensões
+dimensoes_disponiveis = []
+if instituicoes_selecionadas and pilares_selecionados:
+    for inst in instituicoes_selecionadas:
+        for pilar in pilares_selecionados:
+            if pilar in HIERARQUIA[inst]:
+                dimensoes_disponiveis.extend(HIERARQUIA[inst][pilar])
+    dimensoes_disponiveis = list(set(dimensoes_disponiveis))
+    
+    if not dimensoes_disponiveis:
+        st.sidebar.info("ℹ️ Não possui dimensão para a seleção atual")
+
+dimensoes_selecionadas = st.sidebar.multiselect(
+    "📋 Dimensões",
+    dimensoes_disponiveis,
+    default=[]
+)
+
+# Filtro de Anos
+anos_selecionados = st.sidebar.multiselect(
+    "📅 Anos",
+    [2020, 2021, 2022, 2023, 2024, 2025],
+    default=[]
+)
+
+# Filtro de Estados
+estados_disponiveis = sorted([uf for regiao in REGIOES.values() for uf in regiao])
+estados_selecionados = st.sidebar.multiselect(
+    "🗺️ Estados",
+    estados_disponiveis,
+    default=[]
+)
+
+# Filtro de Regiões
+regioes_selecionadas = st.sidebar.multiselect(
+    "🌎 Regiões",
+    list(REGIOES.keys()),
+    default=[]
+)
+
+# Abas principais
+tab1, tab2, tab3, tab4 = st.tabs([
+    "📈 Informações Gerais",
+    "🎯 Pilares e Dimensões",
+    "📊 Indicadores",
+    "🔄 Comparação"
+])
+
+# ABA 1: INFORMAÇÕES GERAIS
+with tab1:
+    st.header("Informações Gerais")
+    
+    if dados_excel and 'FIEC GERAL' in dados_excel:
+        df_fiec = dados_excel['FIEC GERAL']
+        
+        # Adicionar coluna de região
+        if 'UF' in df_fiec.columns:
+            df_fiec['Regiao'] = df_fiec['UF'].apply(get_regiao)
+        
+        # Aplicar filtros
+        df_filtrado = df_fiec.copy()
+        if estados_selecionados:
+            df_filtrado = df_filtrado[df_filtrado['UF'].isin(estados_selecionados)]
+        if regioes_selecionadas:
+            df_filtrado = df_filtrado[df_filtrado['Regiao'].isin(regioes_selecionadas)]
+        
+        # Métricas gerais
+        col1, col2, col3, col4 = st.columns(4)
+        with col1:
+            st.metric("Total de Estados", len(df_filtrado['UF'].unique()))
+        with col2:
+            st.metric("Instituições", len(instituicoes_disponiveis))
+        with col3:
+            if 'Nota' in df_filtrado.columns:
+                st.metric("Nota Média", f"{df_filtrado['Nota'].mean():.3f}")
+        with col4:
+            st.metric("Regiões", len(REGIOES))
+        
+        st.markdown("---")
+        
+        # Filtro de região para gráficos
+        col1, col2 = st.columns([3, 1])
+        with col2:
+            regiao_filtro = st.selectbox(
+                "Filtrar Gráfico por Região:",
+                ["Todas"] + list(REGIOES.keys())
+            )
+        
+        # Aplicar filtro de região no gráfico
+        df_grafico = df_filtrado.copy()
+        if regiao_filtro != "Todas":
+            df_grafico = df_grafico[df_grafico['Regiao'] == regiao_filtro]
+        
+        # Gráfico de ranking
+        if 'Nota' in df_grafico.columns and 'UF' in df_grafico.columns:
+            fig = criar_grafico_ranking(
+                df_grafico,
+                'Nota',
+                'UF',
+                f'Ranking FIEC - {regiao_filtro}',
+                '#f59e0b'
+            )
+            st.plotly_chart(fig, use_container_width=True)
+        
+        # Layout de duas colunas
+        col1, col2 = st.columns(2)
+        
+        with col1:
+            st.subheader("🏆 Top 10 Estados")
+            if 'Posição' in df_filtrado.columns:
+                tabela = criar_tabela_top10(df_filtrado, 'Posição', 'UF', 'Nota')
+                st.dataframe(tabela, use_container_width=True, hide_index=True)
+        
+        with col2:
+            st.subheader("🌎 Análise Regional")
+            if 'Nota' in df_filtrado.columns:
+                fig_regiao = criar_grafico_comparacao_regional(df_filtrado, 'UF', 'Nota')
+                st.plotly_chart(fig_regiao, use_container_width=True)
+    
+    else:
+        st.info("📁 Faça upload do arquivo Excel para visualizar os dados")
+        st.markdown("""
+        **Planilhas necessárias:**
+        - FIEC GERAL
+        - IBID GERAL
+        - IBID_UF (dados de 2025)
+        - IBID_GR (dados de 2025)
+        - CLP GERAL
+        - CLP_atualizacao
+        """)
+
+# ABA 2: PILARES E DIMENSÕES
+with tab2:
+    st.header("Pilares e Dimensões")
+    
+    if dados_excel:
+        # Seção CLP
+        if 'CLP pilar' in dados_excel:
+            st.subheader("📊 CLP - Pilares")
+            df_clp_pilar = dados_excel['CLP pilar']
+            
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                st.markdown("**Dados Brutos vs Normalizados**")
+                if 'Dados Brutos' in df_clp_pilar.columns and 'Dados Normalizados' in df_clp_pilar.columns:
+                    fig = go.Figure()
+                    fig.add_trace(go.Scatter(
+                        x=df_clp_pilar['UF'],
+                        y=df_clp_pilar['Dados Brutos'],
+                        mode='lines+markers',
+                        name='Dados Brutos'
+                    ))
+                    fig.add_trace(go.Scatter(
+                        x=df_clp_pilar['UF'],
+                        y=df_clp_pilar['Dados Normalizados'],
+                        mode='lines+markers',
+                        name='Dados Normalizados'
+                    ))
+                    fig.update_layout(height=400)
+                    st.plotly_chart(fig, use_container_width=True)
+            
+            with col2:
+                st.markdown("**Posição vs Delta de Posição**")
+                if 'Posição' in df_clp_pilar.columns and 'Delta' in df_clp_pilar.columns:
+                    fig = criar_grafico_cascata_delta(df_clp_pilar, 'UF', 'Delta')
+                    st.plotly_chart(fig, use_container_width=True)
+        
+        st.markdown("---")
+        
+        # Seção IBID Dimensões
+        if 'IBID_DIMENSÃO_UF' in dados_excel:
+            st.subheader("📊 IBID - Dimensões por UF (2025)")
+            df_ibid_dim = dados_excel['IBID_DIMENSÃO_UF']
+            
+            if 'Dimensão' in df_ibid_dim.columns:
+                dimensao_selecionada = st.selectbox(
+                    "Selecione a Dimensão:",
+                    df_ibid_dim['Dimensão'].unique()
+                )
+                
+                df_dim_filtrado = df_ibid_dim[df_ibid_dim['Dimensão'] == dimensao_selecionada]
+                
+                if 'Nota' in df_dim_filtrado.columns and 'UF' in df_dim_filtrado.columns:
+                    fig = criar_grafico_ranking(
+                        df_dim_filtrado,
+                        'Nota',
+                        'UF',
+                        f'Ranking - {dimensao_selecionada}',
+                        '#3b82f6'
+                    )
+                    st.plotly_chart(fig, use_container_width=True)
+        
+        st.markdown("---")
+        
+        # Seção FIEC
+        st.subheader("📊 FIEC - Comparação Capacidades vs Resultados")
+        col1, col2, col3 = st.columns(3)
+        
+        with col1:
+            st.markdown("**🎯 Índice de Inovação**")
+            st.info("Top 3 Estados")
+        
+        with col2:
+            st.markdown("**📈 Índice de Resultados**")
+            st.info("Top 3 Estados")
+        
+        with col3:
+            st.markdown("**💡 Índice de Capacidades**")
+            st.info("Top 3 Estados")
+    
+    else:
+        st.info("📁 Faça upload do arquivo Excel para visualizar os dados dos pilares")
+
+# ABA 3: INDICADORES
+with tab3:
+    st.header("Indicadores Detalhados")
+    
+    if dados_excel:
+        col1, col2 = st.columns([3, 1])
+        
+        with col1:
+            instituicao_indicador = st.selectbox(
+                "Selecione a Instituição:",
+                ["CLP", "FIEC", "IBID"]
+            )
+        
+        planilhas_indicadores = {
+            "CLP": "CLP_Indicadores",
+            "FIEC": "Fiec_indicador",
+            "IBID": "Geral"
+        }
+        
+        planilha = planilhas_indicadores.get(instituicao_indicador)
+        
+        if planilha and planilha in dados_excel:
+            df_indicadores = dados_excel[planilha]
+            
+            st.subheader(f"Indicadores - {instituicao_indicador}")
+            
+            # Exibir dados
+            if instituicao_indicador == "IBID":
+                st.info("ℹ️ IBID possui apenas nomes de indicadores (sem valores)")
+            
+            st.dataframe(df_indicadores, use_container_width=True)
+            
+            # Gráfico se houver dados numéricos
+            colunas_numericas = df_indicadores.select_dtypes(include=[np.number]).columns.tolist()
+            if colunas_numericas and 'UF' in df_indicadores.columns:
+                col_grafico = st.selectbox("Selecione o indicador para visualizar:", colunas_numericas)
+                
+                fig = px.bar(
+                    df_indicadores,
+                    x='UF',
+                    y=col_grafico,
+                    title=f'Indicador: {col_grafico}',
+                    color=col_grafico,
+                    color_continuous_scale='Viridis'
+                )
+                fig.update_layout(height=500)
+                st.plotly_chart(fig, use_container_width=True)
+        else:
+            st.warning(f"Planilha '{planilha}' não encontrada no arquivo Excel")
+    
+    else:
+        st.info("📁 Faça upload do arquivo Excel para visualizar os indicadores")
+
+# ABA 4: COMPARAÇÃO
+with tab4:
+    st.header("Comparação entre Instituições")
+    
+    if dados_excel and 'Comparação' in dados_excel:
+        df_comparacao = dados_excel['Comparação']
+        
+        st.subheader("🔄 Indicadores Comuns entre IBID, CLP e FIEC")
+        
+        # Exibir tabela de comparação
+        st.dataframe(df_comparacao, use_container_width=True)
+        
+        # Análise comparativa
+        if len(instituicoes_selecionadas) >= 2:
+            st.markdown("---")
+            st.subheader("📊 Análise Comparativa")
+            
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                st.markdown("**Distribuição de Indicadores**")
+                if 'Instituição' in df_comparacao.columns:
+                    fig = px.pie(
+                        df_comparacao,
+                        names='Instituição',
+                        title='Proporção de Indicadores por Instituição'
+                    )
+                    st.plotly_chart(fig, use_container_width=True)
+            
+            with col2:
+                st.markdown("**Fontes de Dados**")
+                if 'Fonte' in df_comparacao.columns:
+                    fontes = df_comparacao['Fonte'].value_counts().reset_index()
+                    fontes.columns = ['Fonte', 'Quantidade']
+                    fig = px.bar(
+                        fontes,
+                        x='Fonte',
+                        y='Quantidade',
+                        title='Indicadores por Fonte'
+                    )
+                    st.plotly_chart(fig, use_container_width=True)
+        
+        # Tabela de ranking comparativo
+        st.markdown("---")
+        st.subheader("🏆 Ranking Comparativo Geral")
+        st.info("Esta seção mostrará o ranking consolidado quando todos os dados estiverem carregados")
+    
+    else:
+        st.info("📁 Faça upload do arquivo Excel com a planilha 'Comparação' para visualizar os dados")
+        st.markdown("""
+        **A planilha deve conter:**
+        - Nome do indicador
+        - Descrição
+        - Fonte
+        - Valores para cada instituição (IBID, CLP, FIEC)
+        """)
+
+# Footer
+st.markdown("---")
+st.markdown("""
+<div style='text-align: center; color: #64748b; padding: 2rem;'>
+    <p>Dashboard de Rankings - IBID, CLP e FIEC</p>
+    <p style='font-size: 0.8rem;'>Desenvolvido com Streamlit 🎈</p>
+</div>
+""", unsafe_allow_html=True)
