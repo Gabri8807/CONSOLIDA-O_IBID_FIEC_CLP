@@ -4,6 +4,8 @@ import plotly.express as px
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import numpy as np
+import altair as alt
+import os
 
 # Configuração da página
 st.set_page_config(
@@ -181,15 +183,10 @@ st.markdown('<p class="sub-header">Análise Comparativa: IBID, CLP e FIEC</p>', 
 st.sidebar.title("🔍 Filtros")
 
 # Upload de arquivo
-arquivo_excel = "Comparação IBID_CLP_FIEC (1).xlsx"
+arquivo_excel = "Comparação IBID_CLP_FIEC.xlsx"
 
 # Inicializar dados
 dados_excel = carregar_dados_excel(arquivo_excel)
-
-xls = pd.ExcelFile(arquivo_excel)
-for sheet_name in xls.sheet_names:
-    df = pd.read_excel(arquivo_excel, sheet_name=sheet_name)
-
 
 # Filtros
 st.sidebar.markdown("---")
@@ -254,12 +251,224 @@ regioes_selecionadas = st.sidebar.multiselect(
 )
 
 # Abas principais
-tab1, tab2, tab3, tab4 = st.tabs([
+tab0, tab1, tab2, tab3, tab4 = st.tabs([
+    "📊 Geral",
     "📈 Informações Gerais",
     "🎯 Pilares e Dimensões",
     "📊 Indicadores",
     "🔄 Comparação"
 ])
+
+# ABA 0: GERAL - NOVA ABA COM 5 VISUALIZAÇÕES
+with tab0:
+    st.header("Análise Geral - Posição das Instituições")
+    
+    if dados_excel:
+        # ===== GRÁFICO 1: Posição Nacional ao Longo dos Anos =====
+        st.subheader("1. Posição Nacional ao Longo dos Anos")
+        
+        try:
+            # Preparar dados de posição para CLP (nacional - primeira linha)
+            if 'CLP Geral' in dados_excel:
+                df_clp_geral = dados_excel['CLP Geral']
+                clp_pos_cols = [col for col in df_clp_geral.columns if col.startswith('pos')]
+                clp_anos = sorted([int(col.split()[-1]) for col in clp_pos_cols])
+                
+                if not df_clp_geral.empty:
+                    clp_posicoes = df_clp_geral.iloc[0][clp_pos_cols].values
+                else:
+                    clp_posicoes = []
+            else:
+                clp_anos = []
+                clp_posicoes = []
+
+            # Preparar dados de posição para IBID (nacional)
+            if 'IBID GERAL' in dados_excel:
+                df_ibid_geral = dados_excel['IBID GERAL']
+                # Assumindo que as colunas de ano são inteiros e a segunda linha é a posição nacional
+                ibid_anos = sorted([col for col in df_ibid_geral.columns if isinstance(col, int)])
+                
+                if len(df_ibid_geral) > 1:
+                    ibid_posicoes = df_ibid_geral.iloc[1][ibid_anos].values
+                else:
+                    ibid_posicoes = []
+            else:
+                ibid_anos = []
+                ibid_posicoes = []
+            
+            # Preparar dados de posição para FIEC (apenas 2025)
+            if 'FIEC GERAL' in dados_excel:
+                df_fiec_geral = dados_excel['FIEC GERAL']
+                fiec_2025 = df_fiec_geral[df_fiec_geral['Ano'] == 2025]
+                fiec_pos_2025 = fiec_2025.iloc[0]['Posição'] if not fiec_2025.empty else None
+            else:
+                fiec_pos_2025 = None
+            
+            # Criar DataFrame para o gráfico
+            chart_data_nacional = []
+            
+            # Adicionar dados do CLP
+            for ano, pos in zip(clp_anos, clp_posicoes):
+                chart_data_nacional.append({'Ano': ano, 'Posição': pos, 'Instituição': 'CLP'})
+            
+            # Adicionar dados do IBID
+            for ano, pos in zip(ibid_anos, ibid_posicoes):
+                chart_data_nacional.append({'Ano': ano, 'Posição': pos, 'Instituição': 'IBID'})
+            
+            # Adicionar dados do FIEC (apenas 2025 disponível)
+            if fiec_pos_2025 is not None:
+                # Extrair número da posição (remover "º")
+                fiec_pos_num = int(str(fiec_pos_2025).replace('º', ''))
+                chart_data_nacional.append({'Ano': 2025, 'Posição': fiec_pos_num, 'Instituição': 'FIEC'})
+            
+            df_chart_nacional = pd.DataFrame(chart_data_nacional)
+            df_chart_nacional['Posição'] = pd.to_numeric(df_chart_nacional['Posição'], errors='coerce')
+            
+            if not df_chart_nacional.empty:
+                chart_nacional = alt.Chart(df_chart_nacional).mark_line(point=True).encode(
+                    x=alt.X('Ano:O', title='Ano'),
+                    y=alt.Y('Posição:Q', title='Posição', scale=alt.Scale(reverse=True)),
+                    color='Instituição:N',
+                    tooltip=['Ano', 'Posição', 'Instituição']
+                ).properties(
+                    title='Evolução da Posição Nacional (CLP, IBID, FIEC)',
+                    height=400
+                ).interactive()
+                
+                st.altair_chart(chart_nacional, use_container_width=True)
+            else:
+                st.info("Dados insuficientes para gerar o gráfico de posição nacional.")
+        except Exception as e:
+            st.error(f"Erro ao gerar gráfico 1: {e}")
+        
+        # ===== GRÁFICO 2: Posição Regional ao Longo dos Anos =====
+        st.subheader("2. Posição Regional ao Longo dos Anos")
+        
+        try:
+            if 'CLP Geral' in dados_excel:
+                df_clp_geral = dados_excel['CLP Geral']
+                regioes = sorted(df_clp_geral['REGIÕES'].unique())
+                regiao_selecionada = st.selectbox("Selecione uma Região", regioes, key="regiao_select_geral")
+                
+                # Filtrar dados da região
+                df_regiao = df_clp_geral[df_clp_geral['REGIÕES'] == regiao_selecionada]
+                
+                if not df_regiao.empty:
+                    # Preparar dados de posição para a região
+                    clp_pos_cols = [col for col in df_clp_geral.columns if col.startswith('pos')]
+                    clp_anos = sorted([int(col.split()[-1]) for col in clp_pos_cols])
+                    
+                    chart_data_regional = []
+                    
+                    for _, row in df_regiao.iterrows():
+                        for ano, pos in zip(clp_anos, row[clp_pos_cols].values):
+                            chart_data_regional.append({
+                                'Ano': ano,
+                                'Posição': pos,
+                                'Estado': row['ESTADOS'],
+                                'Instituição': 'CLP'
+                            })
+                    
+                    df_chart_regional = pd.DataFrame(chart_data_regional)
+                    df_chart_regional['Posição'] = pd.to_numeric(df_chart_regional['Posição'], errors='coerce')
+                    
+                    if not df_chart_regional.empty:
+                        chart_regional = alt.Chart(df_chart_regional).mark_line(point=True).encode(
+                            x=alt.X('Ano:O', title='Ano'),
+                            y=alt.Y('Posição:Q', title='Posição', scale=alt.Scale(reverse=True)),
+                            color='Estado:N',
+                            tooltip=['Ano', 'Posição', 'Estado']
+                        ).properties(
+                            title=f'Evolução da Posição Regional - {regiao_selecionada} (CLP)',
+                            height=400
+                        ).interactive()
+                        
+                        st.altair_chart(chart_regional, use_container_width=True)
+                    else:
+                        st.info("Dados insuficientes para gerar o gráfico de posição regional.")
+                else:
+                    st.info("Nenhum dado disponível para a região selecionada.")
+            else:
+                st.info("Dados de CLP Geral não disponíveis.")
+        except Exception as e:
+            st.error(f"Erro ao gerar gráfico 2: {e}")
+        
+        # ===== GRÁFICO 3: Tabela de Comparação =====
+        st.subheader("3. Tabela de Comparação")
+        
+        try:
+            if 'Comparação' in dados_excel:
+                df_comparacao = dados_excel['Comparação']
+                if not df_comparacao.empty:
+                    st.dataframe(df_comparacao, use_container_width=True)
+                else:
+                    st.info("Nenhum dado disponível para a tabela de comparação.")
+            else:
+                st.info("Dados de Comparação não disponíveis.")
+        except Exception as e:
+            st.error(f"Erro ao exibir tabela de comparação: {e}")
+        
+        # ===== GRÁFICO 4: Variação Delta =====
+        st.subheader("4. Variação Delta (Mudança de Posição)")
+        
+        try:
+            if 'CLP Geral' in dados_excel:
+                df_clp_geral = dados_excel['CLP Geral']
+                delta_cols = [col for col in df_clp_geral.columns if col.startswith('delta')]
+                delta_anos = sorted([int(col.split()[-1]) for col in delta_cols])
+                
+                if not df_clp_geral.empty:
+                    delta_valores = df_clp_geral.iloc[0][delta_cols].values
+                else:
+                    delta_valores = []
+                
+                chart_data_delta = []
+                for ano, delta in zip(delta_anos, delta_valores):
+                    chart_data_delta.append({'Ano': ano, 'Delta': delta, 'Instituição': 'CLP'})
+                
+                df_chart_delta = pd.DataFrame(chart_data_delta)
+                df_chart_delta['Delta'] = pd.to_numeric(df_chart_delta['Delta'], errors='coerce')
+                
+                if not df_chart_delta.empty:
+                    chart_delta = alt.Chart(df_chart_delta).mark_bar().encode(
+                        x=alt.X('Ano:O', title='Ano'),
+                        y=alt.Y('Delta:Q', title='Variação de Posição'),
+                        color=alt.condition(
+                            alt.datum.Delta > 0,
+                            alt.value('red'),  # Vermelho para piora (posição aumenta)
+                            alt.value('green')  # Verde para melhora (posição diminui)
+                        ),
+                        tooltip=['Ano', 'Delta']
+                    ).properties(
+                        title='Variação Delta da Posição (CLP)',
+                        height=400
+                    ).interactive()
+                    
+                    st.altair_chart(chart_delta, use_container_width=True)
+                else:
+                    st.info("Dados insuficientes para gerar o gráfico de variação delta.")
+            else:
+                st.info("Dados de CLP Geral não disponíveis.")
+        except Exception as e:
+            st.error(f"Erro ao gerar gráfico 4: {e}")
+        
+        # ===== GRÁFICO 5: Tabela Geral =====
+        st.subheader("5. Tabela Geral de Indicadores")
+        
+        try:
+            if 'Geral' in dados_excel:
+                df_geral = dados_excel['Geral']
+                if not df_geral.empty:
+                    st.dataframe(df_geral, use_container_width=True)
+                else:
+                    st.info("Nenhum dado disponível para a tabela geral.")
+            else:
+                st.info("Dados Geral não disponíveis.")
+        except Exception as e:
+            st.error(f"Erro ao exibir tabela geral: {e}")
+    
+    else:
+        st.info("📁 Faça upload do arquivo Excel para visualizar os dados gerais")
 
 # ABA 1: INFORMAÇÕES GERAIS
 with tab1:
@@ -350,9 +559,9 @@ with tab2:
     
     if dados_excel:
         # Seção CLP
-        if 'CLP pilar' in dados_excel:
+        if 'CLP Pilar' in dados_excel:
             st.subheader("📊 CLP - Pilares")
-            df_clp_pilar = dados_excel['CLP pilar']
+            df_clp_pilar = dados_excel['CLP Pilar']
             
             col1, col2 = st.columns(2)
             
