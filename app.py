@@ -425,6 +425,12 @@ with tab0:
                 chart_data_geral.append(df_fiec_filtrado)
             
             # ===== CRIAR GRÁFICO =====
+
+            if estados_selecionados:
+                        st.info(f"📍 Exibindo dados para: {', '.join(estados_selecionados)}")
+            else:
+                st.warning("⚠️ Nenhum estado selecionado. Exibindo todos os estados.")
+
             if chart_data_geral:
                 df_chart = pd.concat(chart_data_geral, ignore_index=True)
                 df_chart = df_chart.dropna(subset=['Valor'])
@@ -460,11 +466,26 @@ with tab0:
                     
                     st.altair_chart(chart, use_container_width=True)
                     
-                    # Info sobre estados selecionados
-                    if estados_selecionados:
-                        st.info(f"📍 Exibindo dados para: {', '.join(estados_selecionados)}")
-                    else:
-                        st.warning("⚠️ Nenhum estado selecionado. Exibindo todos os estados.")
+                    # ===== ESTATÍSTICAS RESUMIDAS (DO CÓDIGO 1) =====
+                    # Calcular média por Ano e Instituição para os estados filtrados
+                    df_chart_media = df_chart.groupby(['Ano', 'Instituição'])['Valor'].mean().reset_index()
+                    
+                    col1, col2, col3 = st.columns(3)
+                    
+                    for idx, inst in enumerate(['CLP', 'IBID', 'FIEC']):
+                        df_inst = df_chart_media[df_chart_media['Instituição'] == inst]
+                        if not df_inst.empty:
+                            with [col1, col2, col3][idx]:
+                                ultimo_valor = df_inst.iloc[-1]['Valor']
+                                primeiro_valor = df_inst.iloc[0]['Valor']
+                                variacao = ultimo_valor - primeiro_valor
+                                
+                                st.metric(
+                                    label=f"{inst} - {metrica_selecionada}",
+                                    value=f"{ultimo_valor:.3f}",
+                                    delta=f"{variacao:+.3f}",
+                                    delta_color="inverse" if metrica_selecionada == "Posição" else "normal"
+                                )
                 else:
                     st.info("Dados insuficientes para gerar o gráfico.")
             else:
@@ -474,7 +495,8 @@ with tab0:
             st.error(f"Erro ao gerar gráfico: {e}")
             import traceback
             st.code(traceback.format_exc())
-        
+
+
         # ===== GRÁFICO 2: Posição Regional ao Longo dos Anos =====
         st.subheader("2. Posição Regional ao Longo dos Anos")
         
