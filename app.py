@@ -496,6 +496,188 @@ with tab0:
             import traceback
             st.code(traceback.format_exc())
 
+        # ===== NOVO SUBTÓPICO 1.1: GRÁFICOS DE COLUNAS AGRUPADAS POR MÉTRICA =====
+        st.markdown("---")
+        st.subheader("1.1. Comparação de Médias por Métrica")
+        
+        try:
+            # Preparar dados para todas as métricas
+            all_metrics_data = []
+            
+            for metrica in ["Posição", "Nota", "Delta"]:
+                chart_data_temp = []
+                
+                # ===== PROCESSAR CLP =====
+                if 'CLP Geral' in dados_excel:
+                    df_clp = dados_excel['CLP Geral'].copy()
+                    
+                    if metrica == "Posição":
+                        pos_cols = [col for col in df_clp.columns if col.upper().startswith('POS')]
+                        df_clp_melt = df_clp.melt(id_vars=['UF'], value_vars=pos_cols, var_name='Ano', value_name='Valor')
+                        df_clp_melt['Ano'] = df_clp_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                    elif metrica == "Nota":
+                        nota_cols = [col for col in df_clp.columns if col.upper().startswith('NOTA')]
+                        df_clp_melt = df_clp.melt(id_vars=['UF'], value_vars=nota_cols, var_name='Ano', value_name='Valor')
+                        df_clp_melt['Ano'] = df_clp_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                    else:  # Delta
+                        delta_cols = [col for col in df_clp.columns if col.upper().startswith('DELTA')]
+                        df_clp_melt = df_clp.melt(id_vars=['UF'], value_vars=delta_cols, var_name='Ano', value_name='Valor')
+                        df_clp_melt['Ano'] = df_clp_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                    
+                    df_clp_melt['Instituição'] = 'CLP'
+                    df_clp_melt['Valor'] = pd.to_numeric(df_clp_melt['Valor'], errors='coerce')
+                    
+                    if estados_selecionados:
+                        df_clp_melt = df_clp_melt[df_clp_melt['UF'].isin(estados_selecionados)]
+                    
+                    chart_data_temp.append(df_clp_melt)
+                
+                # ===== PROCESSAR IBID =====
+                if 'IBID GERAL' in dados_excel:
+                    df_ibid = dados_excel['IBID GERAL'].copy()
+                    
+                    if metrica == "Posição":
+                        pos_cols = [col for col in df_ibid.columns if str(col).upper().startswith('POS')]
+                        df_ibid_melt = df_ibid.melt(id_vars=['UF'] if 'UF' in df_ibid.columns else [], 
+                                                     value_vars=pos_cols, var_name='Ano', value_name='Valor')
+                        df_ibid_melt['Ano'] = df_ibid_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                    elif metrica == "Nota":
+                        nota_cols = [col for col in df_ibid.columns if str(col).upper().startswith('NOTA')]
+                        df_ibid_melt = df_ibid.melt(id_vars=['UF'] if 'UF' in df_ibid.columns else [], 
+                                                     value_vars=nota_cols, var_name='Ano', value_name='Valor')
+                        df_ibid_melt['Ano'] = df_ibid_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                    else:  # Delta
+                        delta_cols = [col for col in df_ibid.columns if str(col).upper().startswith('DELTA')]
+                        df_ibid_melt = df_ibid.melt(id_vars=['UF'] if 'UF' in df_ibid.columns else [], 
+                                                     value_vars=delta_cols, var_name='Ano', value_name='Valor')
+                        df_ibid_melt['Ano'] = df_ibid_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                    
+                    df_ibid_melt['Instituição'] = 'IBID'
+                    df_ibid_melt['Valor'] = pd.to_numeric(df_ibid_melt['Valor'], errors='coerce')
+                    
+                    if estados_selecionados and 'UF' in df_ibid_melt.columns:
+                        df_ibid_melt = df_ibid_melt[df_ibid_melt['UF'].isin(estados_selecionados)]
+                    
+                    chart_data_temp.append(df_ibid_melt)
+                
+                # ===== PROCESSAR FIEC =====
+                if 'FIEC GERAL' in dados_excel:
+                    df_fiec = dados_excel['FIEC GERAL'].copy()
+                    
+                    if metrica == "Posição":
+                        pos_cols = [col for col in df_fiec.columns if str(col).upper().startswith('POS')]
+                        df_fiec_melt = df_fiec.melt(id_vars=['UF'], value_vars=pos_cols, var_name='Ano', value_name='Valor')
+                        df_fiec_melt['Ano'] = df_fiec_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                        df_fiec_melt['Valor'] = df_fiec_melt['Valor'].astype(str).str.replace('°', '').str.replace('º', '').str.strip()
+                    elif metrica == "Nota":
+                        nota_cols = [col for col in df_fiec.columns if str(col).lower().startswith('nota')]
+                        df_fiec_melt = df_fiec.melt(id_vars=['UF'], value_vars=nota_cols, var_name='Ano', value_name='Valor')
+                        df_fiec_melt['Ano'] = df_fiec_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                    else:  # Delta
+                        delta_cols = [col for col in df_fiec.columns if str(col).upper().startswith('DELTA')]
+                        df_fiec_melt = df_fiec.melt(id_vars=['UF'], value_vars=delta_cols, var_name='Ano', value_name='Valor')
+                        df_fiec_melt['Ano'] = df_fiec_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                    
+                    df_fiec_melt['Instituição'] = 'FIEC'
+                    df_fiec_melt['Valor'] = pd.to_numeric(df_fiec_melt['Valor'], errors='coerce')
+                    
+                    if estados_selecionados:
+                        df_fiec_melt = df_fiec_melt[df_fiec_melt['UF'].isin(estados_selecionados)]
+                    
+                    chart_data_temp.append(df_fiec_melt)
+                
+                # Combinar dados e calcular média
+                if chart_data_temp:
+                    df_combined = pd.concat(chart_data_temp, ignore_index=True)
+                    df_combined = df_combined.dropna(subset=['Valor'])
+                    
+                    # Calcular média por instituição (todos os anos)
+                    df_media = df_combined.groupby('Instituição')['Valor'].mean().reset_index()
+                    df_media['Métrica'] = metrica
+                    
+                    all_metrics_data.append(df_media)
+            
+            # Criar gráficos de colunas agrupadas
+            if all_metrics_data:
+                df_all_metrics = pd.concat(all_metrics_data, ignore_index=True)
+                
+                # Criar 3 colunas para os 3 gráficos
+                col1, col2, col3 = st.columns(3)
+                
+                # Gráfico 1: Posição
+                with col1:
+                    df_posicao = df_all_metrics[df_all_metrics['Métrica'] == 'Posição']
+                    if not df_posicao.empty:
+                        chart_posicao = alt.Chart(df_posicao).mark_bar(size=40).encode(
+                            x=alt.X('Instituição:N', title='Instituição', axis=alt.Axis(labelAngle=0)),
+                            y=alt.Y('Valor:Q', title='Média de Posição', scale=alt.Scale(reverse=True)),
+                            color=alt.Color('Instituição:N',
+                                          scale=alt.Scale(domain=['CLP', 'IBID', 'FIEC'],
+                                                        range=['#3b82f6', '#10b981', '#f59e0b']),
+                                          legend=None),
+                            tooltip=['Instituição:N', alt.Tooltip('Valor:Q', format='.3f', title='Média')]
+                        ).properties(
+                            title='Média de Posição',
+                            height=350
+                        )
+                        st.altair_chart(chart_posicao, use_container_width=True)
+                
+                # Gráfico 2: Nota
+                with col2:
+                    df_nota = df_all_metrics[df_all_metrics['Métrica'] == 'Nota']
+                    if not df_nota.empty:
+                        chart_nota = alt.Chart(df_nota).mark_bar(size=40).encode(
+                            x=alt.X('Instituição:N', title='Instituição', axis=alt.Axis(labelAngle=0)),
+                            y=alt.Y('Valor:Q', title='Média de Nota'),
+                            color=alt.Color('Instituição:N',
+                                          scale=alt.Scale(domain=['CLP', 'IBID', 'FIEC'],
+                                                        range=['#3b82f6', '#10b981', '#f59e0b']),
+                                          legend=None),
+                            tooltip=['Instituição:N', alt.Tooltip('Valor:Q', format='.3f', title='Média')]
+                        ).properties(
+                            title='Média de Nota',
+                            height=350
+                        )
+                        st.altair_chart(chart_nota, use_container_width=True)
+                
+                # Gráfico 3: Delta
+                with col3:
+                    df_delta = df_all_metrics[df_all_metrics['Métrica'] == 'Delta']
+                    if not df_delta.empty:
+                        chart_delta = alt.Chart(df_delta).mark_bar(size=40).encode(
+                            x=alt.X('Instituição:N', title='Instituição', axis=alt.Axis(labelAngle=0)),
+                            y=alt.Y('Valor:Q', title='Média de Delta'),
+                            color=alt.Color('Instituição:N',
+                                          scale=alt.Scale(domain=['CLP', 'IBID', 'FIEC'],
+                                                        range=['#3b82f6', '#10b981', '#f59e0b']),
+                                          legend=None),
+                            tooltip=['Instituição:N', alt.Tooltip('Valor:Q', format='.3f', title='Média')]
+                        ).properties(
+                            title='Média de Delta',
+                            height=350
+                        )
+                        st.altair_chart(chart_delta, use_container_width=True)
+                
+                # Tabela resumo com todas as médias
+                st.markdown("---")
+                st.subheader("📋 Tabela Resumo das Médias")
+                
+                # Pivotar para melhor visualização
+                df_pivot = df_all_metrics.pivot(index='Instituição', columns='Métrica', values='Valor')
+                df_pivot = df_pivot.round(3)
+                
+                # Reordenar colunas
+                df_pivot = df_pivot[['Posição', 'Nota', 'Delta']]
+                
+                st.dataframe(df_pivot, use_container_width=True)
+                
+            else:
+                st.info("Dados insuficientes para gerar os gráficos de comparação.")
+                
+        except Exception as e:
+            st.error(f"Erro ao gerar gráficos de comparação: {e}")
+            import traceback
+            st.code(traceback.format_exc())
 
         # ===== GRÁFICO 2: Posição Regional ao Longo dos Anos =====
         st.subheader("2. Posição Regional ao Longo dos Anos")
