@@ -240,7 +240,7 @@ estados_disponiveis = sorted([uf for regiao in REGIOES.values() for uf in regiao
 estados_selecionados = st.sidebar.multiselect(
     "🗺️ Estados",
     estados_disponiveis,
-    default=[]
+    default=["PI"]
 )
 
 # Filtro de Regiões
@@ -258,88 +258,221 @@ tab0, tab1, tab2, tab3, tab4 = st.tabs([
     "📊 Indicadores",
     "🔄 Comparação"
 ])
-
+        
 # ABA 0: GERAL - NOVA ABA COM 5 VISUALIZAÇÕES
 with tab0:
-    st.header("Análise Geral - Posição das Instituições")
+    st.header("Análise Geral - Comparação das Instituições")
     
     if dados_excel:
-        # ===== GRÁFICO 1: Posição Nacional ao Longo dos Anos =====
-        st.subheader("1. Posição Nacional ao Longo dos Anos")
+        # ===== SELETOR DE MÉTRICA =====
+        col1, col2 = st.columns([2, 1])
+        with col1:
+            metrica_selecionada = st.selectbox(
+                "📊 Selecione a Métrica para Visualizar:",
+                ["Posição", "Nota", "Delta"],
+                key="metrica_selector"
+            )
         
-        try:
-            # Preparar dados de posição para CLP (nacional - primeira linha)
-            if 'CLP Geral' in dados_excel:
-                df_clp_geral = dados_excel['CLP Geral']
-                clp_pos_cols = [col for col in df_clp_geral.columns if col.startswith('pos')]
-                clp_anos = sorted([int(col.split()[-1]) for col in clp_pos_cols])
-                
-                if not df_clp_geral.empty:
-                    clp_posicoes = df_clp_geral.iloc[0][clp_pos_cols].values
-                else:
-                    clp_posicoes = []
-            else:
-                clp_anos = []
-                clp_posicoes = []
+        st.markdown("---")
+        
+        # ===== GRÁFICO 1: Métrica Selecionada ao Longo dos Anos =====
+        st.subheader(f"1. {metrica_selecionada} ao Longo dos Anos")
 
-            # Preparar dados de posição para IBID (nacional)
-            if 'IBID GERAL' in dados_excel:
-                df_ibid_geral = dados_excel['IBID GERAL']
-                # Assumindo que as colunas de ano são inteiros e a segunda linha é a posição nacional
-                ibid_anos = sorted([col for col in df_ibid_geral.columns if isinstance(col, int)])
+        try:
+            chart_data_geral = []
+            
+            # ===== PROCESSAR CLP =====
+            if 'CLP Geral' in dados_excel:
+                df_clp = dados_excel['CLP Geral'].copy()
                 
-                if len(df_ibid_geral) > 1:
-                    ibid_posicoes = df_ibid_geral.iloc[1][ibid_anos].values
+                if metrica_selecionada == "Posição":
+                    pos_cols = [col for col in df_clp.columns if col.upper().startswith('POS')]
+                    df_clp_melt = df_clp.melt(
+                        id_vars=['UF'],
+                        value_vars=pos_cols,
+                        var_name='Ano',
+                        value_name='Valor'
+                    )
+                    df_clp_melt['Ano'] = df_clp_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                    
+                elif metrica_selecionada == "Nota":
+                    nota_cols = [col for col in df_clp.columns if col.startswith('Nota')]
+                    df_clp_melt = df_clp.melt(
+                        id_vars=['UF'],
+                        value_vars=nota_cols,
+                        var_name='Ano',
+                        value_name='Valor'
+                    )
+                    df_clp_melt['Ano'] = df_clp_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                    
+                else:  # Delta
+                    delta_cols = [col for col in df_clp.columns if col.upper().startswith('DELTA')]
+                    df_clp_melt = df_clp.melt(
+                        id_vars=['UF'],
+                        value_vars=delta_cols,
+                        var_name='Ano',
+                        value_name='Valor'
+                    )
+                    df_clp_melt['Ano'] = df_clp_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                
+                print("\n\n\nMetrica CLP: ", metrica_selecionada, "\n", df_clp_melt, "\n\n\n")
+
+                df_clp_melt['Instituição'] = 'CLP'
+                df_clp_melt['Valor'] = pd.to_numeric(df_clp_melt['Valor'], errors='coerce')
+                
+                # FILTRAR POR ESTADOS SELECIONADOS
+                if estados_selecionados:
+                    df_clp_filtrado = df_clp_melt[df_clp_melt['UF'].isin(estados_selecionados)]
                 else:
-                    ibid_posicoes = []
-            else:
-                ibid_anos = []
-                ibid_posicoes = []
-            
-            # Preparar dados de posição para FIEC (apenas 2025)
-            if 'FIEC GERAL' in dados_excel:
-                df_fiec_geral = dados_excel['FIEC GERAL']
-                fiec_2025 = df_fiec_geral[df_fiec_geral['Ano'] == 2025]
-                fiec_pos_2025 = fiec_2025.iloc[0]['Posição'] if not fiec_2025.empty else None
-            else:
-                fiec_pos_2025 = None
-            
-            # Criar DataFrame para o gráfico
-            chart_data_nacional = []
-            
-            # Adicionar dados do CLP
-            for ano, pos in zip(clp_anos, clp_posicoes):
-                chart_data_nacional.append({'Ano': ano, 'Posição': pos, 'Instituição': 'CLP'})
-            
-            # Adicionar dados do IBID
-            for ano, pos in zip(ibid_anos, ibid_posicoes):
-                chart_data_nacional.append({'Ano': ano, 'Posição': pos, 'Instituição': 'IBID'})
-            
-            # Adicionar dados do FIEC (apenas 2025 disponível)
-            if fiec_pos_2025 is not None:
-                # Extrair número da posição (remover "º")
-                fiec_pos_num = int(str(fiec_pos_2025).replace('º', ''))
-                chart_data_nacional.append({'Ano': 2025, 'Posição': fiec_pos_num, 'Instituição': 'FIEC'})
-            
-            df_chart_nacional = pd.DataFrame(chart_data_nacional)
-            df_chart_nacional['Posição'] = pd.to_numeric(df_chart_nacional['Posição'], errors='coerce')
-            
-            if not df_chart_nacional.empty:
-                chart_nacional = alt.Chart(df_chart_nacional).mark_line(point=True).encode(
-                    x=alt.X('Ano:O', title='Ano'),
-                    y=alt.Y('Posição:Q', title='Posição', scale=alt.Scale(reverse=True)),
-                    color='Instituição:N',
-                    tooltip=['Ano', 'Posição', 'Instituição']
-                ).properties(
-                    title='Evolução da Posição Nacional (CLP, IBID, FIEC)',
-                    height=400
-                ).interactive()
+                    df_clp_filtrado = df_clp_melt
                 
-                st.altair_chart(chart_nacional, use_container_width=True)
+                chart_data_geral.append(df_clp_filtrado)
+            
+            # ===== PROCESSAR IBID =====
+            if 'IBID GERAL' in dados_excel:
+                df_ibid = dados_excel['IBID GERAL'].copy()
+                
+                if metrica_selecionada == "Posição":
+                    pos_cols = [col for col in df_ibid.columns if str(col).upper().startswith('POS')]
+                    df_ibid_melt = df_ibid.melt(
+                        id_vars=['UF'] if 'UF' in df_ibid.columns else [],
+                        value_vars=pos_cols,
+                        var_name='Ano',
+                        value_name='Valor'
+                    )
+                    df_ibid_melt['Ano'] = df_ibid_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                    
+                elif metrica_selecionada == "Nota":
+                    nota_cols = [col for col in df_ibid.columns if str(col).upper().startswith('NOTA')]
+                    df_ibid_melt = df_ibid.melt(
+                        id_vars=['UF'] if 'UF' in df_ibid.columns else [],
+                        value_vars=nota_cols,
+                        var_name='Ano',
+                        value_name='Valor'
+                    )
+                    df_ibid_melt['Ano'] = df_ibid_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                    
+                else:  # Delta
+                    delta_cols = [col for col in df_ibid.columns if str(col).upper().startswith('DELTA')]
+                    df_ibid_melt = df_ibid.melt(
+                        id_vars=['UF'] if 'UF' in df_ibid.columns else [],
+                        value_vars=delta_cols,
+                        var_name='Ano',
+                        value_name='Valor'
+                    )
+                    df_ibid_melt['Ano'] = df_ibid_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                
+                print("\n\n\nMetrica IBID: ", metrica_selecionada, "\n", df_ibid_melt, "\n\n\n")
+
+                df_ibid_melt['Instituição'] = 'IBID'
+                df_ibid_melt['Valor'] = pd.to_numeric(df_ibid_melt['Valor'], errors='coerce')
+                
+                # FILTRAR POR ESTADOS SELECIONADOS
+                if estados_selecionados and 'UF' in df_ibid_melt.columns:
+                    df_ibid_filtrado = df_ibid_melt[df_ibid_melt['UF'].isin(estados_selecionados)]
+                else:
+                    df_ibid_filtrado = df_ibid_melt
+                
+                chart_data_geral.append(df_ibid_filtrado)
+            
+            # ===== PROCESSAR FIEC =====
+            if 'FIEC GERAL' in dados_excel:
+                df_fiec = dados_excel['FIEC GERAL'].copy()
+                
+                if metrica_selecionada == "Posição":
+                    pos_cols = [col for col in df_fiec.columns if str(col).upper().startswith('POS')]
+                    df_fiec_melt = df_fiec.melt(
+                        id_vars=['UF'],
+                        value_vars=pos_cols,
+                        var_name='Ano',
+                        value_name='Valor'
+                    )
+                    df_fiec_melt['Ano'] = df_fiec_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                    df_fiec_melt['Valor'] = df_fiec_melt['Valor'].astype(str).str.replace('°', '').str.replace('º', '').str.strip()
+                    
+                elif metrica_selecionada == "Nota":
+                    nota_cols = [col for col in df_fiec.columns if str(col).lower().startswith('nota')]
+                    df_fiec_melt = df_fiec.melt(
+                        id_vars=['UF'],
+                        value_vars=nota_cols,
+                        var_name='Ano',
+                        value_name='Valor'
+                    )
+                    df_fiec_melt['Ano'] = df_fiec_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                    
+                else:  # Delta
+                    delta_cols = [col for col in df_fiec.columns if str(col).upper().startswith('DELTA')]
+                    df_fiec_melt = df_fiec.melt(
+                        id_vars=['UF'],
+                        value_vars=delta_cols,
+                        var_name='Ano',
+                        value_name='Valor'
+                    )
+                    df_fiec_melt['Ano'] = df_fiec_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                
+                print("\n\n\nMetrica FIEC: ", metrica_selecionada, "\n", df_fiec_melt, "\n\n\n")
+
+                df_fiec_melt['Instituição'] = 'FIEC'
+                df_fiec_melt['Valor'] = pd.to_numeric(df_fiec_melt['Valor'], errors='coerce')
+                
+                # FILTRAR POR ESTADOS SELECIONADOS
+                if estados_selecionados:
+                    df_fiec_filtrado = df_fiec_melt[df_fiec_melt['UF'].isin(estados_selecionados)]
+                else:
+                    df_fiec_filtrado = df_fiec_melt
+                
+                chart_data_geral.append(df_fiec_filtrado)
+            
+            # ===== CRIAR GRÁFICO =====
+            if chart_data_geral:
+                df_chart = pd.concat(chart_data_geral, ignore_index=True)
+                df_chart = df_chart.dropna(subset=['Valor'])
+                
+                if not df_chart.empty:
+                    scale_config = alt.Scale(reverse=True) if metrica_selecionada == "Posição" else alt.Scale()
+                    
+                    # Criar identificador único: Instituição + UF
+                    if 'UF' in df_chart.columns:
+                        df_chart['Label'] = df_chart['Instituição'] + ' - ' + df_chart['UF']
+                        
+                        chart = alt.Chart(df_chart).mark_line(point=True, size=2).encode(
+                            x=alt.X('Ano:O', title='Ano', axis=alt.Axis(labelAngle=0)),
+                            y=alt.Y('Valor:Q', title=metrica_selecionada, scale=scale_config),
+                            color=alt.Color('Label:N', legend=alt.Legend(title="Estado/Instituição")),
+                            tooltip=['Ano:O', 'Instituição:N', 'UF:N', alt.Tooltip('Valor:Q', format='.3f')]
+                        ).properties(
+                            title=f'Evolução da {metrica_selecionada} - Estados Selecionados',
+                            height=450
+                        ).interactive()
+                    else:
+                        chart = alt.Chart(df_chart).mark_line(point=True, size=3).encode(
+                            x=alt.X('Ano:O', title='Ano', axis=alt.Axis(labelAngle=0)),
+                            y=alt.Y('Valor:Q', title=metrica_selecionada, scale=scale_config),
+                            color=alt.Color('Instituição:N', 
+                                        scale=alt.Scale(domain=['CLP', 'IBID', 'FIEC'],
+                                                        range=['#3b82f6', '#10b981', '#f59e0b'])),
+                            tooltip=['Ano:O', 'Instituição:N', alt.Tooltip('Valor:Q', format='.3f')]
+                        ).properties(
+                            title=f'Evolução da {metrica_selecionada}',
+                            height=450
+                        ).interactive()
+                    
+                    st.altair_chart(chart, use_container_width=True)
+                    
+                    # Info sobre estados selecionados
+                    if estados_selecionados:
+                        st.info(f"📍 Exibindo dados para: {', '.join(estados_selecionados)}")
+                    else:
+                        st.warning("⚠️ Nenhum estado selecionado. Exibindo todos os estados.")
+                else:
+                    st.info("Dados insuficientes para gerar o gráfico.")
             else:
-                st.info("Dados insuficientes para gerar o gráfico de posição nacional.")
+                st.info("Nenhum dado disponível para a métrica selecionada.")
+                
         except Exception as e:
-            st.error(f"Erro ao gerar gráfico 1: {e}")
+            st.error(f"Erro ao gerar gráfico: {e}")
+            import traceback
+            st.code(traceback.format_exc())
         
         # ===== GRÁFICO 2: Posição Regional ao Longo dos Anos =====
         st.subheader("2. Posição Regional ao Longo dos Anos")
