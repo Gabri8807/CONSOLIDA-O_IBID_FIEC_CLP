@@ -296,7 +296,8 @@ with tab0:
                     df_clp_melt['Ano'] = df_clp_melt['Ano'].str.extract(r'(\d{4})').astype(int)
                     
                 elif metrica_selecionada == "Nota":
-                    nota_cols = [col for col in df_clp.columns if col.startswith('Nota')]
+                    nota_cols = [col for col in df_clp.columns if col.upper().startswith('NOTA')]
+                    print(nota_cols)
                     df_clp_melt = df_clp.melt(
                         id_vars=['UF'],
                         value_vars=nota_cols,
