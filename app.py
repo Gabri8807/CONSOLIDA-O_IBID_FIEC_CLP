@@ -1033,7 +1033,7 @@ with tab3:
 # ABA 4: COMPARAÇÃO
 with tab4:
     st.header("Comparação entre Instituições")
-    
+
     if 'Comparacao_indicadores_tres' in dados_excel:
         df_comp_ind = dados_excel['Comparacao_indicadores_tres'].copy()
 
@@ -1081,10 +1081,7 @@ with tab4:
         df_combined_ind['Posição'] = pd.to_numeric(df_combined_ind['Posição'], errors='coerce').fillna(0)
         df_combined_ind['Delta'] = pd.to_numeric(df_combined_ind['Delta'], errors='coerce').fillna(0)
         df_combined_ind['Nota'] = pd.to_numeric(df_combined_ind['Nota'], errors='coerce').fillna(0)
-        
-        # df_combined_ind = df_combined_ind.dropna(subset=['Posição', 'Nota'])
 
-        # Cards superiores com contagem por instituição
         col1, col2, col3 = st.columns(3)
         
         with col1:
@@ -1117,33 +1114,45 @@ with tab4:
         st.info("Planilha 'Comparacao_indicadores_tres' não encontrada no arquivo Excel.")
     st.markdown("---")
 
+    st.markdown("## 🔎 Filtros Globais da Aba")
+
+    colA, colB, colC = st.columns(3)
+
+    with colA:
+        indicadores_disponiveis = sorted(df_combined_ind['Nome do Indicador'].unique())
+        indicador_global = st.selectbox(
+            "📋 Indicador",
+            indicadores_disponiveis,
+            key="filtro_global_indicador"
+        )
+
+    with colB:
+        anos_disponiveis = sorted(df_combined_ind['Ano'].unique())
+        ano_global = st.selectbox(
+            "📅 Ano",
+            anos_disponiveis,
+            key="filtro_global_ano"
+        )
+
+    with colC:
+        temas_disponiveis = sorted(df_combined_ind['Tema Principal'].unique())
+        tema_global = st.selectbox(
+            "📚 Tema Principal",
+            temas_disponiveis,
+            key="filtro_global_tema"
+        )
+
+    st.markdown("---")
+
+
     st.subheader("1. Comparação de Indicadores (Nota) - FIEC, CLP e IBID")
 
     try: 
         if not df_combined_ind.empty:
-            # Filtros
-            col1, col2 = st.columns(2)
-            
-            with col1:
-                indicadores_disponiveis = sorted(df_combined_ind['Nome do Indicador'].unique())
-                indicador_selecionado = st.selectbox(
-                    "📋 Selecione o Indicador:",
-                    indicadores_disponiveis,
-                    key="indicador_select_comp"
-                )
-            
-            with col2:
-                anos_disponiveis = sorted(df_combined_ind['Ano'].unique())
-                ano_selecionado = st.selectbox(
-                    "📅 Selecione o Ano:",
-                    anos_disponiveis,
-                    key="ano_select_comp"
-                )
-            
             # Filtrar dados
             df_filtrado_ind = df_combined_ind[
-                (df_combined_ind['Nome do Indicador'] == indicador_selecionado) &
-                (df_combined_ind['Ano'] == ano_selecionado)
+                (df_combined_ind['Nome do Indicador'] == indicador_global) &
+                (df_combined_ind['Ano'] == ano_global)
             ]
             
             # Ordenar por nota (maior para menor)
@@ -1156,7 +1165,7 @@ with tab4:
                     x='UF',
                     y='Nota',  # Agora usa Nota diretamente
                     color='Organização',
-                    title=f'{indicador_selecionado} - {ano_selecionado}',
+                    title=f'{indicador_global} - {ano_global}',
                     labels={'Nota': 'Nota', 'UF': 'Estado'},
                     color_discrete_map={'CLP': '#3b82f6', 'IBID': '#10b981', 'FIEC': '#f59e0b'},
                     barmode='group', 
@@ -1270,20 +1279,10 @@ with tab4:
     try:
         if not df_combined_ind.empty:
             st.subheader("2. Variação do Delta por Tema")
-            col1 = st.columns(1)[0]
-            
-            with col1:
-                # Filtrar por Tema Principal em vez de Indicador
-                temas_disponiveis = sorted(df_combined_ind['Tema Principal'].unique())
-                tema_selecionado = st.selectbox(
-                    "📚 Selecione o Tema Principal:",
-                    temas_disponiveis,
-                    key="tema_select_comp_delta"
-                )
-            
+      
             # Filtrar dados por Tema Principal e estados selecionados
             df_filtrado_tema = df_combined_ind[
-                (df_combined_ind['Tema Principal'] == tema_selecionado) &
+                (df_combined_ind['Tema Principal'] == tema_global) &
                 (df_combined_ind['UF'].isin(estados_selecionados))
             ]
             
@@ -1335,7 +1334,7 @@ with tab4:
                 x='Ano',
                 y='Delta',
                 color='Org_Ind_Sinal',
-                title=f'Variação Delta - {tema_selecionado}',
+                title=f'Variação Delta - {tema_global}',
                 labels={'Delta': 'Delta', 'Ano': 'Ano', 'Org_Ind_Sinal': 'Organização - Indicador'},
                 color_discrete_map=color_map,
                 barmode='group',
@@ -1436,18 +1435,9 @@ with tab4:
     try:
         if not df_combined_ind.empty:
             st.subheader("3. Nota e Posição por Tema e Estado")
-            col1 = st.columns(1)[0]
-            
-            with col1:
-                temas_disponiveis = sorted(df_combined_ind['Tema Principal'].unique())
-                tema_selecionado = st.selectbox(
-                    "📚 Selecione o Tema Principal:",
-                    temas_disponiveis,
-                    key="tema_select_notas_agrupado"
-                )
             
             df_filtrado_tema = df_combined_ind[
-                (df_combined_ind['Tema Principal'] == tema_selecionado) &
+                (df_combined_ind['Tema Principal'] == tema_global) &
                 (df_combined_ind['UF'].isin(estados_selecionados))
             ]
             
@@ -1485,7 +1475,7 @@ with tab4:
                 x='Ano',
                 y='Nota',
                 color='Org_Indicador',
-                title=f'Nota por Tema: {tema_selecionado}',
+                title=f'Nota por Tema: {tema_global}',
                 labels={'Nota': 'Nota', 'Ano': 'Ano', 'Org_Indicador': 'Organização - Indicador'},
                 color_discrete_map=color_map,
                 barmode='group',
