@@ -1193,7 +1193,6 @@ with tab4:
                 
                 st.plotly_chart(fig_ind, use_container_width=True)
                 
-                # Informações adicionais
                 st.markdown("---")
                 col1, col2 = st.columns(2)
                 
@@ -1223,6 +1222,8 @@ with tab4:
 
     try:
         if not df_combined_ind.empty:
+
+            st.subheader("2. Variação do Delta")
             col1 = st.columns(1)[0]
 
             with col1:
@@ -1238,54 +1239,156 @@ with tab4:
                 (df_combined_ind['UF'].isin(estados_selecionados))
             ]
 
-            print(indicador_selecionado) 
-            print(anos_selecionados) 
-            print(estados_selecionados)
-            print(df_filtrado_ind["Ano"])
-
             st.dataframe(df_filtrado_ind, use_container_width=True)
 
             if "Delta" not in df_filtrado_ind.columns:
                 st.error("A coluna 'Delta' não existe no DataFrame filtrado!")
                 st.stop()
 
-            cores = [
-                "green" if valor > 0 else
-                "red" if valor < 0 else
-                "white" for valor in df_filtrado_ind["Delta"]
-            ]
+            color_map = {'CLP': '#3b82f6', 'IBID': '#10b981', 'FIEC': '#f59e0b'}
 
-            fig = go.Figure(data=[
-                go.Bar(
-                    x=df_filtrado_ind["Ano"],
-                    y=df_filtrado_ind["Delta"],
-                    marker_color=cores,
-                    textposition='outside'
-                )
-            ])
-
-            fig.update_layout(
-                title="delta",
-                xaxis_title="Ano",
-                yaxis_title="Delta",
-                plot_bgcolor='rgba(0,0,0,0)',
-                paper_bgcolor='rgba(0,0,0,0)',
-                font_color='white'
+            fig = px.bar(
+                df_filtrado_ind,
+                x='Ano',
+                y='Delta',
+                color='Organização',
+                title=f'Variação Delta - {indicador_selecionado}',
+                labels={'Delta': 'Delta', 'Ano': 'Ano'},
+                color_discrete_map=color_map,
+                barmode='group',
+                text='Delta',
+                hover_data={
+                    'Delta': ':.2f',
+                    'Organização': True,
+                    'Ano': True,
+                    'UF': True
+                }
             )
 
+            fig.update_traces(textposition='outside', texttemplate='%{text:.2f}')
+            
+            fig.update_layout(
+                height=500,
+                xaxis_tickangle=0,
+                showlegend=True,
+                legend=dict(
+                    title="Instituição",
+                    orientation="h",
+                    yanchor="bottom",
+                    y=1.02,
+                    xanchor="right",
+                    x=1
+                ),
+                yaxis_title="Delta",
+                xaxis_title="Ano"
+            )
+            
+            fig.add_hline(y=0, line_dash="dash", line_color="gray", opacity=0.5)
+            
             st.plotly_chart(fig, use_container_width=True)
-
-
-        
     except Exception as e:
-        st.error(f"Error ao gerar o gráfico 2: {e}")
+        st.error(f"Erro ao gerar o gráfico 2: {e}")
+
+    st.markdown("---")
+
+    try:
+        if not df_combined_ind.empty:
+            st.subheader("3. Nota e Posição por Tema e Estado")
+            col1 = st.columns(1)[0]
+
+            with col1:
+                indicadores_disponiveis = sorted(df_combined_ind['Nome do Indicador'].unique())
+                indicador_selecionado = st.selectbox(
+                    "📋 Selecione o Indicador:",
+                    indicadores_disponiveis,
+                    key="indicador_select_notas_agrupado"
+                )
+
+            df_filtrado_ind = df_combined_ind[
+                (df_combined_ind['Nome do Indicador'] == indicador_selecionado) &
+                (df_combined_ind['UF'].isin(estados_selecionados))
+            ]
+
+            if "Nota" not in df_filtrado_ind.columns:
+                st.error("A coluna 'Nota' não existe no DataFrame filtrado!")
+                st.stop()
+
+            color_map = {
+                'CLP': '#3b82f6',  
+                'IBID': '#10b981',  
+                'FIEC': '#f59e0b'  
+            }
+
+            fig = px.bar(
+                df_filtrado_ind,
+                x='Ano',
+                y='Nota',
+                color='Organização',
+                title=f'Nota e Posição por Tema e Estado - {indicador_selecionado}',
+                labels={'Nota': 'Nota', 'Ano': 'Ano'},
+                color_discrete_map=color_map,
+                barmode='group',
+                text='Nota',
+                hover_data={
+                    'Nota': ':.2f',
+                    'Posição': ':.0f',
+                    'Organização': True,
+                    'Ano': True,
+                    'UF': True
+                }
+            )
+
+            fig.update_traces(textposition='outside', texttemplate='%{text:.2f}')
+            
+            fig.update_layout(
+                height=500,
+                xaxis_tickangle=0,
+                showlegend=True,
+                legend=dict(
+                    title="Instituição",
+                    orientation="h",
+                    yanchor="bottom",
+                    y=1.02,
+                    xanchor="right",
+                    x=1
+                ),
+                yaxis_title="Nota",
+                xaxis_title="Ano",
+                yaxis=dict(
+                    range=[0, df_filtrado_ind['Nota'].max() * 1.1]  # Ajusta o eixo Y
+                )
+            )
+            
+            fig.update_xaxes(type='category')
+            
+            st.plotly_chart(fig, use_container_width=True)
+            
+            st.markdown("---")
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                st.markdown("**📊 Estatísticas Gerais**")
+                maior_nota = df_filtrado_ind.loc[df_filtrado_ind['Nota'].idxmax()]
+                st.info(f"🏆 Maior nota: **{maior_nota['Organização']}** em {maior_nota['Ano']:.0f} - Nota: {maior_nota['Nota']:.2f}")
+                
+                menor_nota = df_filtrado_ind.loc[df_filtrado_ind['Nota'].idxmin()]
+                st.info(f"📉 Menor nota: **{menor_nota['Organização']}** em {menor_nota['Ano']:.0f} - Nota: {menor_nota['Nota']:.2f}")
+            
+            with col2:
+                st.markdown("**📈 Média por Organização**")
+                medias = df_filtrado_ind.groupby('Organização')['Nota'].mean().sort_values(ascending=False)
+                for org, media in medias.items():
+                    st.write(f"**{org}**: {media:.2f}")
+            
+    except Exception as e:
+        st.error(f"Erro ao gerar o gráfico de notas: {e}")
 
     st.markdown("---")
 
     if dados_excel and 'Comparação' in dados_excel:
         df_comparacao = dados_excel['Comparação']
         
-        st.subheader("3. Indicadores Comuns entre IBID, CLP e FIEC")
+        st.subheader("4. Indicadores Comuns entre IBID, CLP e FIEC")
         
         # Exibir tabela de comparação
         st.dataframe(df_comparacao, use_container_width=True)
@@ -1334,8 +1437,6 @@ with tab4:
         - Fonte
         - Valores para cada instituição (IBID, CLP, FIEC)
         """)
-
-    st.markdown("---")
 
 # Footer
 st.markdown("---")
