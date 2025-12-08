@@ -1118,7 +1118,7 @@ with tab4:
     st.markdown("---")
 
     st.subheader("1. Comparação de Indicadores (Nota) - FIEC, CLP e IBID")
-    
+
     try: 
         if not df_combined_ind.empty:
             # Filtros
@@ -1145,41 +1145,43 @@ with tab4:
                 (df_combined_ind['Nome do Indicador'] == indicador_selecionado) &
                 (df_combined_ind['Ano'] == ano_selecionado)
             ]
-
-            df_filtrado_ind = df_filtrado_ind.sort_values(by="Posição", ascending=True)
-
+            
+            # Ordenar por nota (maior para menor)
+            df_filtrado_ind = df_filtrado_ind.sort_values(by="Nota", ascending=False)
+            
             if not df_filtrado_ind.empty:
-                # Criar gráfico de colunas agrupadas
+                # Criar gráfico de colunas agrupadas usando NOTAS
                 fig_ind = px.bar(
                     df_filtrado_ind,
                     x='UF',
-                    y='Posição',
+                    y='Nota',  # Agora usa Nota diretamente
                     color='Organização',
                     title=f'{indicador_selecionado} - {ano_selecionado}',
-                    labels={'Posição': 'Posição', 'UF': 'Estado'},
+                    labels={'Nota': 'Nota', 'UF': 'Estado'},
                     color_discrete_map={'CLP': '#3b82f6', 'IBID': '#10b981', 'FIEC': '#f59e0b'},
                     barmode='group', 
-                    text='Nota',
+                    text='Nota',  # Mostra a nota nas barras
                     hover_data={
-                        'Posição': ':.0f',
                         'Nota': ':.2f',
+                        'Posição': ':.0f',
                         'Organização': True,
                         'UF': True
                     }
                 )
-
-                fig_ind.update_traces(textposition='outside')
+                
+                fig_ind.update_traces(
+                    textposition='outside',
+                    texttemplate='%{text:.1f}'  # Formata o texto com 1 casa decimal
+                )
                 
                 fig_ind.update_layout(
                     height=500,
                     yaxis=dict(
-                        autorange='reversed',
-                        tickmode='linear',
-                        tick0=1,
-                        dtick=1,
-                        range=[0.5, 27.5]
+                        title="Nota",
+                        range=[0, df_filtrado_ind['Nota'].max() * 1.15]  # Ajusta o range automaticamente
                     ),
-                    xaxis_tickangle=-0,
+                    xaxis_tickangle=-0,  # Inclina os estados para melhor legibilidade
+                    xaxis_title="Estado",
                     showlegend=True,
                     legend=dict(
                         title="Instituição",
@@ -1194,29 +1196,74 @@ with tab4:
                 st.plotly_chart(fig_ind, use_container_width=True)
                 
                 st.markdown("---")
-                col1, col2 = st.columns(2)
+                st.markdown("**📊 Estatísticas do Indicador**")
+                
+                col1, col2, col3 = st.columns(3)
                 
                 with col1:
-                    st.markdown("**📊 Estatísticas do Indicador**")
-                    melhor_estado = df_filtrado_ind.loc[df_filtrado_ind['Posição'].idxmin()]
-                    st.info(f"🏆 Melhor posição: **{melhor_estado['UF']}** ({melhor_estado['Organização']}) - Posição {melhor_estado['Posição']:.0f}")
-                    st.info(f"📈 Maior nota: **{df_filtrado_ind.loc[df_filtrado_ind['Nota'].idxmax(), 'UF']}** - {df_filtrado_ind['Nota'].max():.2f}")
+                    # Maior nota
+                    maior_nota_row = df_filtrado_ind.loc[df_filtrado_ind['Nota'].idxmax()]
+                    st.success(f"🏆 **Maior Nota**  \n{maior_nota_row['UF']} ({maior_nota_row['Organização']})  \nNota: {maior_nota_row['Nota']:.2f}  \nPosição: {maior_nota_row['Posição']:.0f}º")
                 
                 with col2:
-                    st.markdown("**ℹ️ Descrição**")
+                    # Menor nota
+                    menor_nota_row = df_filtrado_ind.loc[df_filtrado_ind['Nota'].idxmin()]
+                    st.error(f"📉 **Menor Nota**  \n{menor_nota_row['UF']} ({menor_nota_row['Organização']})  \nNota: {menor_nota_row['Nota']:.2f}  \nPosição: {menor_nota_row['Posição']:.0f}º")
+                
+                with col3:
+                    # Melhor posição
+                    melhor_posicao_row = df_filtrado_ind.loc[df_filtrado_ind['Posição'].idxmin()]
+                    st.info(f"🥇 **Melhor Posição**  \n{melhor_posicao_row['UF']} ({melhor_posicao_row['Organização']})  \nPosição: {melhor_posicao_row['Posição']:.0f}º  \nNota: {melhor_posicao_row['Nota']:.2f}")
+                
+                # Análise por Organização
+                st.markdown("---")
+                st.markdown("**📊 Desempenho por Organização**")
+                
+                cols_org = st.columns(len(df_filtrado_ind['Organização'].unique()))
+                
+                for idx, org in enumerate(sorted(df_filtrado_ind['Organização'].unique())):
+                    with cols_org[idx]:
+                        st.markdown(f"**{org}**")
+                        df_org = df_filtrado_ind[df_filtrado_ind['Organização'] == org]
+                        
+                        # Estatísticas da organização
+                        nota_media = df_org['Nota'].mean()
+                        posicao_media = df_org['Posição'].mean()
+                        
+                        st.metric("Nota Média", f"{nota_media:.2f}")
+                        st.write(f"Posição Média: {posicao_media:.1f}")
+                        st.write(f"Estados: {len(df_org)}")
+                
+                # Tabela completa
+                st.markdown("---")
+                with st.expander("📋 Ver tabela completa de dados"):
+                    df_tabela = df_filtrado_ind[['UF', 'Organização', 'Nota', 'Posição']].copy()
+                    df_tabela['Nota'] = df_tabela['Nota'].round(2)
+                    df_tabela = df_tabela.sort_values('Nota', ascending=False)
+                    st.dataframe(df_tabela, use_container_width=True, hide_index=True)
+                
+                # Descrição e Fonte (se disponíveis)
+                if 'Descrição' in df_filtrado_ind.columns or 'Fonte' in df_filtrado_ind.columns:
+                    st.markdown("---")
+                    st.markdown("**ℹ️ Informações Adicionais**")
+                    
                     if 'Descrição' in df_filtrado_ind.columns:
                         descricao = df_filtrado_ind['Descrição'].iloc[0]
-                        st.write(descricao if pd.notna(descricao) else "Sem descrição disponível")
+                        if pd.notna(descricao):
+                            st.write(f"**Descrição:** {descricao}")
                     
                     if 'Fonte' in df_filtrado_ind.columns:
                         fonte = df_filtrado_ind['Fonte'].iloc[0]
-                        st.caption(f"**Fonte:** {fonte if pd.notna(fonte) else 'Não especificada'}")
+                        if pd.notna(fonte):
+                            st.caption(f"**Fonte:** {fonte}")
             else:
                 st.warning("⚠️ Nenhum dado disponível para a combinação selecionada.")
         else:
             st.info("Dados insuficientes para gerar o gráfico de comparação de indicadores.")
     except Exception as e:
         st.error(f"Erro ao gerar gráfico 1: {e}")
+        import traceback
+        st.code(traceback.format_exc())
 
     st.markdown("---")
 
@@ -1696,9 +1743,9 @@ with tab4:
                     st.plotly_chart(fig, use_container_width=True)
         
         # Tabela de ranking comparativo
-        st.markdown("---")
-        st.subheader("🏆 Ranking Comparativo Geral")
-        st.info("Esta seção mostrará o ranking consolidado quando todos os dados estiverem carregados")
+        # st.markdown("---")
+        # st.subheader("🏆 Ranking Comparativo Geral")
+        # st.info("Esta seção mostrará o ranking consolidado quando todos os dados estiverem carregados")
     
     else:
         st.info("📁 Faça upload do arquivo Excel com a planilha 'Comparação' para visualizar os dados")
