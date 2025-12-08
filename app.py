@@ -1222,87 +1222,16 @@ with tab4:
 
     try:
         if not df_combined_ind.empty:
-
-            st.subheader("2. Variação do Delta")
-            col1 = st.columns(1)[0]
-
-            with col1:
-                indicadores_disponiveis = sorted(df_combined_ind['Nome do Indicador'].unique())
-                indicador_selecionado = st.selectbox(
-                    "📋 Selecione o Indicador:",
-                    indicadores_disponiveis,
-                    key="indicador_select_comp_delta"
-                )
-
-            df_filtrado_ind = df_combined_ind[
-                (df_combined_ind['Nome do Indicador'] == indicador_selecionado) &
-                (df_combined_ind['UF'].isin(estados_selecionados))
-            ]
-
-            st.dataframe(df_filtrado_ind, use_container_width=True)
-
-            if "Delta" not in df_filtrado_ind.columns:
-                st.error("A coluna 'Delta' não existe no DataFrame filtrado!")
-                st.stop()
-
-            color_map = {'CLP': '#3b82f6', 'IBID': '#10b981', 'FIEC': '#f59e0b'}
-
-            fig = px.bar(
-                df_filtrado_ind,
-                x='Ano',
-                y='Delta',
-                color='Organização',
-                title=f'Variação Delta - {indicador_selecionado}',
-                labels={'Delta': 'Delta', 'Ano': 'Ano'},
-                color_discrete_map=color_map,
-                barmode='group',
-                text='Delta',
-                hover_data={
-                    'Delta': ':.2f',
-                    'Organização': True,
-                    'Ano': True,
-                    'UF': True
-                }
-            )
-
-            fig.update_traces(textposition='outside', texttemplate='%{text:.2f}')
-            
-            fig.update_layout(
-                height=500,
-                xaxis_tickangle=0,
-                showlegend=True,
-                legend=dict(
-                    title="Instituição",
-                    orientation="h",
-                    yanchor="bottom",
-                    y=1.02,
-                    xanchor="right",
-                    x=1
-                ),
-                yaxis_title="Delta",
-                xaxis_title="Ano"
-            )
-            
-            fig.add_hline(y=0, line_dash="dash", line_color="gray", opacity=0.5)
-            
-            st.plotly_chart(fig, use_container_width=True)
-    except Exception as e:
-        st.error(f"Erro ao gerar o gráfico 2: {e}")
-
-    st.markdown("---")
-
-    try:
-        if not df_combined_ind.empty:
-            st.subheader("3. Nota e Posição por Tema e Estado")
+            st.subheader("2. Variação do Delta por Tema")
             col1 = st.columns(1)[0]
             
             with col1:
-                # Agora filtra por Tema Principal em vez de Indicador
+                # Filtrar por Tema Principal em vez de Indicador
                 temas_disponiveis = sorted(df_combined_ind['Tema Principal'].unique())
                 tema_selecionado = st.selectbox(
                     "📚 Selecione o Tema Principal:",
                     temas_disponiveis,
-                    key="tema_select_notas_agrupado"
+                    key="tema_select_comp_delta"
                 )
             
             # Filtrar dados por Tema Principal e estados selecionados
@@ -1311,8 +1240,8 @@ with tab4:
                 (df_combined_ind['UF'].isin(estados_selecionados))
             ]
             
-            if "Nota" not in df_filtrado_tema.columns:
-                st.error("A coluna 'Nota' não existe no DataFrame filtrado!")
+            if "Delta" not in df_filtrado_tema.columns:
+                st.error("A coluna 'Delta' não existe no DataFrame filtrado!")
                 st.stop()
             
             # Verificar quantos indicadores existem no tema
@@ -1324,18 +1253,177 @@ with tab4:
                 for idx, ind in enumerate(indicadores_no_tema, 1):
                     st.write(f"{idx}. {ind}")
             
-            # Criar uma coluna que combina Organização e Indicador para agrupamento
+            # Mostrar DataFrame filtrado
+            st.dataframe(df_filtrado_tema, use_container_width=True)
+            
+            # Criar uma coluna auxiliar que combina Organização, Indicador e sinal do Delta
+            df_filtrado_tema = df_filtrado_tema.copy()
+            df_filtrado_tema['Org_Ind_Sinal'] = df_filtrado_tema.apply(
+                lambda row: f"{row['Organização']} - {row['Nome do Indicador']}_negativo" if row['Delta'] < 0 
+                        else f"{row['Organização']} - {row['Nome do Indicador']}", 
+                axis=1
+            )
+            
+            # Mapeamento de cores: cores normais para positivo, cores escuras para negativo
+            # Criar cores dinamicamente para cada combinação
+            color_map = {}
+            color_base = {
+                'CLP': {'normal': '#3b82f6', 'escuro': '#1e40af'},
+                'IBID': {'normal': '#10b981', 'escuro': '#047857'},
+                'FIEC': {'normal': '#f59e0b', 'escuro': '#b45309'}
+            }
+            
+            for org in df_filtrado_tema['Organização'].unique():
+                for ind in indicadores_no_tema:
+                    key_positivo = f"{org} - {ind}"
+                    key_negativo = f"{org} - {ind}_negativo"
+                    
+                    if org in color_base:
+                        color_map[key_positivo] = color_base[org]['normal']
+                        color_map[key_negativo] = color_base[org]['escuro']
+            
+            # Criar gráfico de barras agrupadas
+            fig = px.bar(
+                df_filtrado_tema,
+                x='Ano',
+                y='Delta',
+                color='Org_Ind_Sinal',
+                title=f'Variação Delta - {tema_selecionado}',
+                labels={'Delta': 'Delta', 'Ano': 'Ano', 'Org_Ind_Sinal': 'Organização - Indicador'},
+                color_discrete_map=color_map,
+                barmode='group',
+                text='Delta',
+                hover_data={
+                    'Delta': ':.2f',
+                    'Organização': True,
+                    'Nome do Indicador': True,
+                    'Ano': True,
+                    'UF': True,
+                    'Org_Ind_Sinal': False  # Oculta no hover
+                }
+            )
+            
+            fig.update_traces(textposition='outside', texttemplate='%{text:.1f}')
+            
+            # Limpar os nomes na legenda
+            fig.for_each_trace(lambda t: t.update(
+                name=t.name.replace('_negativo', ' (↓)')
+            ))
+            
+            fig.update_layout(
+                height=600,
+                xaxis_tickangle=0,
+                showlegend=True,
+                legend=dict(
+                    title="Organização - Indicador",
+                    orientation="v",
+                    yanchor="top",
+                    y=1,
+                    xanchor="left",
+                    x=1.02
+                ),
+                yaxis_title="Delta",
+                xaxis_title="Ano"
+            )
+            
+            # Adicionar linha no zero para referência
+            fig.add_hline(y=0, line_dash="dash", line_color="gray", opacity=0.5)
+            
+            fig.update_xaxes(type='category')
+            
+            st.plotly_chart(fig, use_container_width=True)
+            
+            # Estatísticas por Organização
+            st.markdown("---")
+            st.markdown("**📊 Análise de Variação por Organização**")
+            
+            cols = st.columns(len(df_filtrado_tema['Organização'].unique()))
+            
+            for idx, org in enumerate(sorted(df_filtrado_tema['Organização'].unique())):
+                with cols[idx]:
+                    st.markdown(f"**{org}**")
+                    df_org = df_filtrado_tema[df_filtrado_tema['Organização'] == org]
+                    
+                    # Maior delta positivo
+                    deltas_positivos = df_org[df_org['Delta'] > 0]
+                    if not deltas_positivos.empty:
+                        maior_delta = deltas_positivos.loc[deltas_positivos['Delta'].idxmax()]
+                        st.success(f"⬆️ Maior avanço: +{maior_delta['Delta']:.2f}  \n📅 {maior_delta['Ano']:.0f}  \n📋 {maior_delta['Nome do Indicador'][:25]}...")
+                    
+                    # Maior delta negativo
+                    deltas_negativos = df_org[df_org['Delta'] < 0]
+                    if not deltas_negativos.empty:
+                        menor_delta = deltas_negativos.loc[deltas_negativos['Delta'].idxmin()]
+                        st.error(f"⬇️ Maior queda: {menor_delta['Delta']:.2f}  \n📅 {menor_delta['Ano']:.0f}  \n📋 {menor_delta['Nome do Indicador'][:25]}...")
+                    
+                    # Delta médio
+                    delta_medio = df_org['Delta'].mean()
+                    cor = "🟢" if delta_medio > 0 else "🔴" if delta_medio < 0 else "⚪"
+                    st.metric("Delta Médio", f"{delta_medio:.2f}", delta=None, delta_color="off")
+            
+            # Resumo geral
+            st.markdown("---")
+            st.markdown("**📈 Resumo Geral do Tema**")
+            
+            col1, col2, col3 = st.columns(3)
+            
+            with col1:
+                total_positivos = len(df_filtrado_tema[df_filtrado_tema['Delta'] > 0])
+                st.metric("Variações Positivas", total_positivos)
+            
+            with col2:
+                total_negativos = len(df_filtrado_tema[df_filtrado_tema['Delta'] < 0])
+                st.metric("Variações Negativas", total_negativos)
+            
+            with col3:
+                total_neutros = len(df_filtrado_tema[df_filtrado_tema['Delta'] == 0])
+                st.metric("Sem Variação", total_neutros)
+            
+    except Exception as e:
+        st.error(f"Erro ao gerar o gráfico 2 (Delta por tema): {e}")
+        import traceback
+        st.code(traceback.format_exc)
+
+    st.markdown("---")
+
+    try:
+        if not df_combined_ind.empty:
+            st.subheader("3. Nota e Posição por Tema e Estado")
+            col1 = st.columns(1)[0]
+            
+            with col1:
+                temas_disponiveis = sorted(df_combined_ind['Tema Principal'].unique())
+                tema_selecionado = st.selectbox(
+                    "📚 Selecione o Tema Principal:",
+                    temas_disponiveis,
+                    key="tema_select_notas_agrupado"
+                )
+            
+            df_filtrado_tema = df_combined_ind[
+                (df_combined_ind['Tema Principal'] == tema_selecionado) &
+                (df_combined_ind['UF'].isin(estados_selecionados))
+            ]
+            
+            if "Nota" not in df_filtrado_tema.columns:
+                st.error("A coluna 'Nota' não existe no DataFrame filtrado!")
+                st.stop()
+            
+            indicadores_no_tema = df_filtrado_tema['Nome do Indicador'].unique()
+            num_indicadores = len(indicadores_no_tema)
+            
+            with st.expander(f"ℹ️ {num_indicadores} Indicador(es) neste tema"):
+                for idx, ind in enumerate(indicadores_no_tema, 1):
+                    st.write(f"{idx}. {ind}")
+            
             df_filtrado_tema = df_filtrado_tema.copy()
             df_filtrado_tema['Org_Indicador'] = df_filtrado_tema['Organização'] + ' - ' + df_filtrado_tema['Nome do Indicador']
             
-            # Mapeamento de cores base por organização
             color_map_base = {
-                'CLP': '#3b82f6',   # Azul
-                'IBID': '#10b981',  # Verde
-                'FIEC': '#f59e0b'   # Laranja
+                'CLP': '#3b82f6', 
+                'IBID': '#10b981',  
+                'FIEC': '#f59e0b'  
             }
             
-            # Criar variações de cor para cada indicador dentro da organização
             color_map = {}
             for org in df_filtrado_tema['Organização'].unique():
                 indicadores_org = df_filtrado_tema[df_filtrado_tema['Organização'] == org]['Nome do Indicador'].unique()
@@ -1343,10 +1431,8 @@ with tab4:
                 
                 for idx, ind in enumerate(indicadores_org):
                     key = f"{org} - {ind}"
-                    # Cria tons diferentes da mesma cor base
                     color_map[key] = base_color
             
-            # Criar gráfico de barras agrupadas
             fig = px.bar(
                 df_filtrado_tema,
                 x='Ano',
@@ -1355,7 +1441,7 @@ with tab4:
                 title=f'Nota por Tema: {tema_selecionado}',
                 labels={'Nota': 'Nota', 'Ano': 'Ano', 'Org_Indicador': 'Organização - Indicador'},
                 color_discrete_map=color_map,
-                barmode='group',  # Barras agrupadas lado a lado
+                barmode='group',
                 text='Nota',
                 hover_data={
                     'Nota': ':.2f',
@@ -1364,7 +1450,7 @@ with tab4:
                     'Nome do Indicador': True,
                     'Ano': True,
                     'UF': True,
-                    'Org_Indicador': False  # Oculta no hover
+                    'Org_Indicador': False 
                 }
             )
             
@@ -1376,7 +1462,7 @@ with tab4:
                 showlegend=True,
                 legend=dict(
                     title="Organização - Indicador",
-                    orientation="v",  # Vertical para melhor visualização com múltiplos itens
+                    orientation="v", 
                     yanchor="top",
                     y=1,
                     xanchor="left",
@@ -1393,7 +1479,6 @@ with tab4:
             
             st.plotly_chart(fig, use_container_width=True)
             
-            # Estatísticas por Organização
             st.markdown("---")
             st.markdown("**📊 Estatísticas por Organização no Tema**")
             
@@ -1414,25 +1499,168 @@ with tab4:
             
             # Tabela detalhada
             st.markdown("---")
-            st.markdown("**📋 Dados Detalhados do Tema**")
-            
-            df_exibicao = df_filtrado_tema[['Ano', 'Nome do Indicador', 'Organização', 'UF', 'Nota', 'Posição']].copy()
-            df_exibicao['Nota'] = df_exibicao['Nota'].round(2)
-            df_exibicao = df_exibicao.sort_values(['Ano', 'Organização', 'Nome do Indicador'])
-            
-            st.dataframe(df_exibicao, use_container_width=True, hide_index=True)
             
     except Exception as e:
         st.error(f"Erro ao gerar o gráfico de notas por tema: {e}")
-        import traceback
-        st.code(traceback.format_exc())
+
+
+    try:
+        if not df_combined_ind.empty:
+            st.subheader("4. Distribuição de Indicadores")
+            
+            # Criar duas colunas para os gráficos lado a lado
+            col1, col2 = st.columns(2)
+            
+            # ============= GRÁFICO 1: Indicadores por Organização =============
+            with col1:
+                st.markdown("### 🏢 Indicadores por Organização")
+                
+                # Contar indicadores únicos por organização
+                indicadores_por_org = df_combined_ind.groupby('Organização')['Nome do Indicador'].nunique().reset_index()
+                indicadores_por_org.columns = ['Organização', 'Quantidade']
+                indicadores_por_org = indicadores_por_org.sort_values('Quantidade', ascending=False)
+                
+                # Criar gráfico de pizza
+                fig_org = px.pie(
+                    indicadores_por_org,
+                    values='Quantidade',
+                    names='Organização',
+                    title='Distribuição de Indicadores por Organização',
+                    color='Organização',
+                    color_discrete_map={
+                        'CLP': '#3b82f6',
+                        'IBID': '#10b981',
+                        'FIEC': '#f59e0b'
+                    },
+                    hover_data=['Quantidade']
+                )
+                
+                fig_org.update_traces(
+                    textposition='inside',
+                    textinfo='percent+label',
+                    hovertemplate='<b>%{label}</b><br>Indicadores: %{value}<br>Percentual: %{percent}<extra></extra>'
+                )
+                
+                fig_org.update_layout(
+                    height=400,
+                    showlegend=True,
+                    legend=dict(
+                        orientation="h",
+                        yanchor="bottom",
+                        y=-0.2,
+                        xanchor="center",
+                        x=0.5
+                    )
+                )
+                
+                st.plotly_chart(fig_org, use_container_width=True)
+                
+                # Tabela resumo
+                st.markdown("**📋 Resumo por Organização:**")
+                total_org = indicadores_por_org['Quantidade'].sum()
+                for _, row in indicadores_por_org.iterrows():
+                    percentual = (row['Quantidade'] / total_org) * 100
+                    st.write(f"**{row['Organização']}**: {row['Quantidade']} indicadores ({percentual:.1f}%)")
+            
+            # ============= GRÁFICO 2: Indicadores por Tema Principal =============
+            with col2:
+                st.markdown("### 📚 Indicadores por Tema Principal")
+                
+                # Contar indicadores únicos por tema
+                indicadores_por_tema = df_combined_ind.groupby('Tema Principal')['Nome do Indicador'].nunique().reset_index()
+                indicadores_por_tema.columns = ['Tema Principal', 'Quantidade']
+                indicadores_por_tema = indicadores_por_tema.sort_values('Quantidade', ascending=False)
+                
+                # Criar gráfico de pizza
+                fig_tema = px.pie(
+                    indicadores_por_tema,
+                    values='Quantidade',
+                    names='Tema Principal',
+                    title='Distribuição de Indicadores por Tema',
+                    hover_data=['Quantidade']
+                )
+                
+                fig_tema.update_traces(
+                    textposition='inside',
+                    textinfo='percent+label',
+                    hovertemplate='<b>%{label}</b><br>Indicadores: %{value}<br>Percentual: %{percent}<extra></extra>'
+                )
+                
+                fig_tema.update_layout(
+                    height=400,
+                    showlegend=True,
+                    legend=dict(
+                        orientation="v",  # Vertical
+                        yanchor="middle",
+                        y=0.5,
+                        xanchor="left",
+                        x=1.05  # Posiciona à direita do gráfico
+                    )
+                )
+                
+                st.plotly_chart(fig_tema, use_container_width=True)
+                
+                # Tabela resumo
+                st.markdown("**📋 Resumo por Tema:**")
+                total_tema = indicadores_por_tema['Quantidade'].sum()
+                
+                # Mostrar top 5 temas com mais indicadores
+                top_5 = indicadores_por_tema.head(5)
+                for idx, row in top_5.iterrows():
+                    percentual = (row['Quantidade'] / total_tema) * 100
+                    st.write(f"**{row['Tema Principal'][:30]}...**: {row['Quantidade']} ({percentual:.1f}%)")
+                
+                if len(indicadores_por_tema) > 5:
+                    st.caption(f"... e mais {len(indicadores_por_tema) - 5} tema(s)")
+            
+            # ============= ANÁLISE COMBINADA =============
+            st.markdown("---")
+            st.markdown("### 📊 Análise Detalhada")
+            
+            # Mostrar tabela completa de indicadores por tema e organização
+            with st.expander("🔍 Ver distribuição completa por Tema e Organização"):
+                # Criar tabela cruzada
+                tabela_cruzada = df_combined_ind.groupby(['Tema Principal', 'Organização'])['Nome do Indicador'].nunique().reset_index()
+                tabela_cruzada.columns = ['Tema Principal', 'Organização', 'Quantidade de Indicadores']
+                
+                # Pivot para melhor visualização
+                tabela_pivot = tabela_cruzada.pivot(index='Tema Principal', columns='Organização', values='Quantidade de Indicadores').fillna(0).astype(int)
+                tabela_pivot['Total'] = tabela_pivot.sum(axis=1)
+                tabela_pivot = tabela_pivot.sort_values('Total', ascending=False)
+                
+                st.dataframe(tabela_pivot, use_container_width=True)
+            
+            # Estatísticas gerais
+            col1, col2, col3, col4 = st.columns(4)
+            
+            with col1:
+                total_indicadores = df_combined_ind['Nome do Indicador'].nunique()
+                st.metric("Total de Indicadores", total_indicadores)
+            
+            with col2:
+                total_temas = df_combined_ind['Tema Principal'].nunique()
+                st.metric("Total de Temas", total_temas)
+            
+            with col3:
+                media_ind_por_tema = total_indicadores / total_temas if total_temas > 0 else 0
+                st.metric("Média Ind./Tema", f"{media_ind_por_tema:.1f}")
+            
+            with col4:
+                total_organizacoes = df_combined_ind['Organização'].nunique()
+                st.metric("Organizações", total_organizacoes)
+            
+        else:
+            st.info("Dados insuficientes para gerar os gráficos de distribuição.")
+            
+    except Exception as e:
+        st.error(f"Erro ao gerar gráficos de pizza: {e}")
 
     st.markdown("---")
 
     if dados_excel and 'Comparação' in dados_excel:
         df_comparacao = dados_excel['Comparação']
         
-        st.subheader("4. Indicadores Comuns entre IBID, CLP e FIEC")
+        st.subheader("5. Indicadores Comuns entre IBID, CLP e FIEC")
         
         # Exibir tabela de comparação
         st.dataframe(df_comparacao, use_container_width=True)
