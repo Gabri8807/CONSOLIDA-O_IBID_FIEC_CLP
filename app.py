@@ -1295,67 +1295,97 @@ with tab4:
         if not df_combined_ind.empty:
             st.subheader("3. Nota e Posição por Tema e Estado")
             col1 = st.columns(1)[0]
-
+            
             with col1:
-                indicadores_disponiveis = sorted(df_combined_ind['Nome do Indicador'].unique())
-                indicador_selecionado = st.selectbox(
-                    "📋 Selecione o Indicador:",
-                    indicadores_disponiveis,
-                    key="indicador_select_notas_agrupado"
+                # Agora filtra por Tema Principal em vez de Indicador
+                temas_disponiveis = sorted(df_combined_ind['Tema Principal'].unique())
+                tema_selecionado = st.selectbox(
+                    "📚 Selecione o Tema Principal:",
+                    temas_disponiveis,
+                    key="tema_select_notas_agrupado"
                 )
-
-            df_filtrado_ind = df_combined_ind[
-                (df_combined_ind['Nome do Indicador'] == indicador_selecionado) &
+            
+            # Filtrar dados por Tema Principal e estados selecionados
+            df_filtrado_tema = df_combined_ind[
+                (df_combined_ind['Tema Principal'] == tema_selecionado) &
                 (df_combined_ind['UF'].isin(estados_selecionados))
             ]
-
-            if "Nota" not in df_filtrado_ind.columns:
+            
+            if "Nota" not in df_filtrado_tema.columns:
                 st.error("A coluna 'Nota' não existe no DataFrame filtrado!")
                 st.stop()
-
-            color_map = {
-                'CLP': '#3b82f6',  
-                'IBID': '#10b981',  
-                'FIEC': '#f59e0b'  
+            
+            # Verificar quantos indicadores existem no tema
+            indicadores_no_tema = df_filtrado_tema['Nome do Indicador'].unique()
+            num_indicadores = len(indicadores_no_tema)
+            
+            # Mostrar informação sobre os indicadores do tema
+            with st.expander(f"ℹ️ {num_indicadores} Indicador(es) neste tema"):
+                for idx, ind in enumerate(indicadores_no_tema, 1):
+                    st.write(f"{idx}. {ind}")
+            
+            # Criar uma coluna que combina Organização e Indicador para agrupamento
+            df_filtrado_tema = df_filtrado_tema.copy()
+            df_filtrado_tema['Org_Indicador'] = df_filtrado_tema['Organização'] + ' - ' + df_filtrado_tema['Nome do Indicador']
+            
+            # Mapeamento de cores base por organização
+            color_map_base = {
+                'CLP': '#3b82f6',   # Azul
+                'IBID': '#10b981',  # Verde
+                'FIEC': '#f59e0b'   # Laranja
             }
-
+            
+            # Criar variações de cor para cada indicador dentro da organização
+            color_map = {}
+            for org in df_filtrado_tema['Organização'].unique():
+                indicadores_org = df_filtrado_tema[df_filtrado_tema['Organização'] == org]['Nome do Indicador'].unique()
+                base_color = color_map_base.get(org, '#888888')
+                
+                for idx, ind in enumerate(indicadores_org):
+                    key = f"{org} - {ind}"
+                    # Cria tons diferentes da mesma cor base
+                    color_map[key] = base_color
+            
+            # Criar gráfico de barras agrupadas
             fig = px.bar(
-                df_filtrado_ind,
+                df_filtrado_tema,
                 x='Ano',
                 y='Nota',
-                color='Organização',
-                title=f'Nota e Posição por Tema e Estado - {indicador_selecionado}',
-                labels={'Nota': 'Nota', 'Ano': 'Ano'},
+                color='Org_Indicador',
+                title=f'Nota por Tema: {tema_selecionado}',
+                labels={'Nota': 'Nota', 'Ano': 'Ano', 'Org_Indicador': 'Organização - Indicador'},
                 color_discrete_map=color_map,
-                barmode='group',
+                barmode='group',  # Barras agrupadas lado a lado
                 text='Nota',
                 hover_data={
                     'Nota': ':.2f',
                     'Posição': ':.0f',
                     'Organização': True,
+                    'Nome do Indicador': True,
                     'Ano': True,
-                    'UF': True
+                    'UF': True,
+                    'Org_Indicador': False  # Oculta no hover
                 }
             )
-
-            fig.update_traces(textposition='outside', texttemplate='%{text:.2f}')
+            
+            fig.update_traces(textposition='outside', texttemplate='%{text:.1f}')
             
             fig.update_layout(
-                height=500,
+                height=600,
                 xaxis_tickangle=0,
                 showlegend=True,
                 legend=dict(
-                    title="Instituição",
-                    orientation="h",
-                    yanchor="bottom",
-                    y=1.02,
-                    xanchor="right",
-                    x=1
+                    title="Organização - Indicador",
+                    orientation="v",  # Vertical para melhor visualização com múltiplos itens
+                    yanchor="top",
+                    y=1,
+                    xanchor="left",
+                    x=1.02
                 ),
                 yaxis_title="Nota",
                 xaxis_title="Ano",
                 yaxis=dict(
-                    range=[0, df_filtrado_ind['Nota'].max() * 1.1]  # Ajusta o eixo Y
+                    range=[0, df_filtrado_tema['Nota'].max() * 1.15]
                 )
             )
             
@@ -1363,25 +1393,39 @@ with tab4:
             
             st.plotly_chart(fig, use_container_width=True)
             
+            # Estatísticas por Organização
             st.markdown("---")
-            col1, col2 = st.columns(2)
+            st.markdown("**📊 Estatísticas por Organização no Tema**")
             
-            with col1:
-                st.markdown("**📊 Estatísticas Gerais**")
-                maior_nota = df_filtrado_ind.loc[df_filtrado_ind['Nota'].idxmax()]
-                st.info(f"🏆 Maior nota: **{maior_nota['Organização']}** em {maior_nota['Ano']:.0f} - Nota: {maior_nota['Nota']:.2f}")
-                
-                menor_nota = df_filtrado_ind.loc[df_filtrado_ind['Nota'].idxmin()]
-                st.info(f"📉 Menor nota: **{menor_nota['Organização']}** em {menor_nota['Ano']:.0f} - Nota: {menor_nota['Nota']:.2f}")
+            cols = st.columns(len(df_filtrado_tema['Organização'].unique()))
             
-            with col2:
-                st.markdown("**📈 Média por Organização**")
-                medias = df_filtrado_ind.groupby('Organização')['Nota'].mean().sort_values(ascending=False)
-                for org, media in medias.items():
-                    st.write(f"**{org}**: {media:.2f}")
+            for idx, org in enumerate(sorted(df_filtrado_tema['Organização'].unique())):
+                with cols[idx]:
+                    st.markdown(f"**{org}**")
+                    df_org = df_filtrado_tema[df_filtrado_tema['Organização'] == org]
+                    
+                    # Maior nota da organização
+                    maior_nota = df_org.loc[df_org['Nota'].idxmax()]
+                    st.info(f"🏆 Melhor: {maior_nota['Nota']:.2f}  \n📅 {maior_nota['Ano']:.0f}  \n📋 {maior_nota['Nome do Indicador'][:30]}...")
+                    
+                    # Média geral
+                    media = df_org['Nota'].mean()
+                    st.metric("Média Geral", f"{media:.2f}")
+            
+            # Tabela detalhada
+            st.markdown("---")
+            st.markdown("**📋 Dados Detalhados do Tema**")
+            
+            df_exibicao = df_filtrado_tema[['Ano', 'Nome do Indicador', 'Organização', 'UF', 'Nota', 'Posição']].copy()
+            df_exibicao['Nota'] = df_exibicao['Nota'].round(2)
+            df_exibicao = df_exibicao.sort_values(['Ano', 'Organização', 'Nome do Indicador'])
+            
+            st.dataframe(df_exibicao, use_container_width=True, hide_index=True)
             
     except Exception as e:
-        st.error(f"Erro ao gerar o gráfico de notas: {e}")
+        st.error(f"Erro ao gerar o gráfico de notas por tema: {e}")
+        import traceback
+        st.code(traceback.format_exc())
 
     st.markdown("---")
 
