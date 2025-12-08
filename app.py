@@ -6,6 +6,7 @@ from plotly.subplots import make_subplots
 import numpy as np
 import altair as alt
 import os
+import logging
 
 # Configuração da página
 st.set_page_config(
@@ -232,7 +233,7 @@ dimensoes_selecionadas = st.sidebar.multiselect(
 anos_selecionados = st.sidebar.multiselect(
     "📅 Anos",
     [2020, 2021, 2022, 2023, 2024, 2025],
-    default=[]
+    default=[2025]
 )
 
 # Filtro de Estados
@@ -779,8 +780,8 @@ with tab0:
                         y=alt.Y('Delta:Q', title='Variação de Posição'),
                         color=alt.condition(
                             alt.datum.Delta > 0,
-                            alt.value('red'),  # Vermelho para piora (posição aumenta)
-                            alt.value('green')  # Verde para melhora (posição diminui)
+                            alt.value('green'),  # Vermelho para piora (posição aumenta)
+                            alt.value('red')  # Verde para melhora (posição diminui)
                         ),
                         tooltip=['Ano', 'Delta']
                     ).properties(
@@ -1035,12 +1036,59 @@ with tab4:
     
     if 'Comparacao_indicadores_tres' in dados_excel:
         df_comp_ind = dados_excel['Comparacao_indicadores_tres'].copy()
+
+        pos_cols = [col for col in df_comp_ind.columns if str(col).startswith('pos ')]
+        nota_cols = [col for col in df_comp_ind.columns if str(col).startswith('nota ')]
+        delta_cols = [col for col in df_comp_ind.columns if str(col).startswith('delta ')]
         
+        df_pos_melt = df_comp_ind.melt(
+            id_vars=['Tema Principal', 'UF', 'Organização', 'Nome do Indicador', 'Fonte', 'Descrição'],
+            value_vars=pos_cols,
+            var_name='Ano_pos',
+            value_name='Posição'
+        )
+        df_pos_melt['Ano'] = df_pos_melt['Ano_pos'].str.extract(r'(\d{4})').astype(int)
+        
+        df_nota_melt = df_comp_ind.melt(
+            id_vars=['Tema Principal', 'UF', 'Organização', 'Nome do Indicador', 'Fonte', 'Descrição'],
+            value_vars=nota_cols,
+            var_name='Ano_nota',
+            value_name='Nota'
+        )
+        df_nota_melt['Ano'] = df_nota_melt['Ano_nota'].str.extract(r'(\d{4})').astype(int)
+
+        df_delta_melt = df_comp_ind.melt(
+            id_vars=['Tema Principal', 'UF', 'Organização', 'Nome do Indicador', 'Fonte', 'Descrição'],
+            value_vars=delta_cols,
+            var_name="Ano_delta",
+            value_name="Delta"
+        )
+        df_delta_melt['Ano'] = df_delta_melt['Ano_delta'].str.extract(r'(\d{4})').astype(int)
+
+        df_combined_ind = pd.merge(
+            df_pos_melt[['Tema Principal', 'UF', 'Organização', 'Nome do Indicador', 'Fonte', 'Descrição', 'Ano', 'Posição']],
+            df_delta_melt[['Tema Principal', 'UF', 'Organização', 'Nome do Indicador', 'Fonte', 'Descrição', 'Ano', 'Delta']],
+            on=['Tema Principal', 'UF', 'Organização', 'Nome do Indicador', 'Ano'],
+            how='inner'
+        )
+        df_combined_ind = pd.merge(
+            df_combined_ind[['Tema Principal', 'UF', 'Organização', 'Nome do Indicador', 'Ano', 'Posição', 'Delta']],
+            df_nota_melt[['Tema Principal', 'UF', 'Organização', 'Nome do Indicador', 'Ano', 'Nota']],
+            on=['Tema Principal', 'UF', 'Organização', 'Nome do Indicador', 'Ano'],
+            how='inner'
+        )
+        
+        df_combined_ind['Posição'] = pd.to_numeric(df_combined_ind['Posição'], errors='coerce').fillna(0)
+        df_combined_ind['Delta'] = pd.to_numeric(df_combined_ind['Delta'], errors='coerce').fillna(0)
+        df_combined_ind['Nota'] = pd.to_numeric(df_combined_ind['Nota'], errors='coerce').fillna(0)
+        
+        # df_combined_ind = df_combined_ind.dropna(subset=['Posição', 'Nota'])
+
         # Cards superiores com contagem por instituição
         col1, col2, col3 = st.columns(3)
         
         with col1:
-            df_fiec = df_comp_ind[df_comp_ind['Origem'] == 'FIEC']
+            df_fiec = df_comp_ind[df_comp_ind['Organização'] == 'FIEC']
             count_fiec = len(df_fiec['Nome do Indicador'].unique())
             st.metric(
                 label="🏭 FIEC",
@@ -1049,7 +1097,7 @@ with tab4:
             )
         
         with col2:
-            df_clp = df_comp_ind[df_comp_ind['Origem'] == 'CLP']
+            df_clp = df_comp_ind[df_comp_ind['Organização'] == 'CLP']
             count_clp = len(df_clp['Nome do Indicador'].unique())
             st.metric(
                 label="📊 CLP",
@@ -1058,7 +1106,7 @@ with tab4:
             )
         
         with col3:
-            df_ibid = df_comp_ind[df_comp_ind['Origem'] == 'IBID']
+            df_ibid = df_comp_ind[df_comp_ind['Organização'] == 'IBID']
             count_ibid = len(df_ibid['Nome do Indicador'].unique())
             st.metric(
                 label="📈 IBID",
@@ -1069,10 +1117,175 @@ with tab4:
         st.info("Planilha 'Comparacao_indicadores_tres' não encontrada no arquivo Excel.")
     st.markdown("---")
 
+    st.subheader("1. Comparação de Indicadores (Nota) - FIEC, CLP e IBID")
+    
+    try: 
+        if not df_combined_ind.empty:
+            # Filtros
+            col1, col2 = st.columns(2)
+            
+            with col1:
+                indicadores_disponiveis = sorted(df_combined_ind['Nome do Indicador'].unique())
+                indicador_selecionado = st.selectbox(
+                    "📋 Selecione o Indicador:",
+                    indicadores_disponiveis,
+                    key="indicador_select_comp"
+                )
+            
+            with col2:
+                anos_disponiveis = sorted(df_combined_ind['Ano'].unique())
+                ano_selecionado = st.selectbox(
+                    "📅 Selecione o Ano:",
+                    anos_disponiveis,
+                    key="ano_select_comp"
+                )
+            
+            # Filtrar dados
+            df_filtrado_ind = df_combined_ind[
+                (df_combined_ind['Nome do Indicador'] == indicador_selecionado) &
+                (df_combined_ind['Ano'] == ano_selecionado)
+            ]
+
+            df_filtrado_ind = df_filtrado_ind.sort_values(by="Posição", ascending=True)
+
+            if not df_filtrado_ind.empty:
+                # Criar gráfico de colunas agrupadas
+                fig_ind = px.bar(
+                    df_filtrado_ind,
+                    x='UF',
+                    y='Posição',
+                    color='Organização',
+                    title=f'{indicador_selecionado} - {ano_selecionado}',
+                    labels={'Posição': 'Posição', 'UF': 'Estado'},
+                    color_discrete_map={'CLP': '#3b82f6', 'IBID': '#10b981', 'FIEC': '#f59e0b'},
+                    barmode='group', 
+                    text='Nota',
+                    hover_data={
+                        'Posição': ':.0f',
+                        'Nota': ':.2f',
+                        'Organização': True,
+                        'UF': True
+                    }
+                )
+
+                fig_ind.update_traces(textposition='outside')
+                
+                fig_ind.update_layout(
+                    height=500,
+                    yaxis=dict(
+                        autorange='reversed',
+                        tickmode='linear',
+                        tick0=1,
+                        dtick=1,
+                        range=[0.5, 27.5]
+                    ),
+                    xaxis_tickangle=-0,
+                    showlegend=True,
+                    legend=dict(
+                        title="Instituição",
+                        orientation="h",
+                        yanchor="bottom",
+                        y=1.02,
+                        xanchor="right",
+                        x=1
+                    )
+                )
+                
+                st.plotly_chart(fig_ind, use_container_width=True)
+                
+                # Informações adicionais
+                st.markdown("---")
+                col1, col2 = st.columns(2)
+                
+                with col1:
+                    st.markdown("**📊 Estatísticas do Indicador**")
+                    melhor_estado = df_filtrado_ind.loc[df_filtrado_ind['Posição'].idxmin()]
+                    st.info(f"🏆 Melhor posição: **{melhor_estado['UF']}** ({melhor_estado['Organização']}) - Posição {melhor_estado['Posição']:.0f}")
+                    st.info(f"📈 Maior nota: **{df_filtrado_ind.loc[df_filtrado_ind['Nota'].idxmax(), 'UF']}** - {df_filtrado_ind['Nota'].max():.2f}")
+                
+                with col2:
+                    st.markdown("**ℹ️ Descrição**")
+                    if 'Descrição' in df_filtrado_ind.columns:
+                        descricao = df_filtrado_ind['Descrição'].iloc[0]
+                        st.write(descricao if pd.notna(descricao) else "Sem descrição disponível")
+                    
+                    if 'Fonte' in df_filtrado_ind.columns:
+                        fonte = df_filtrado_ind['Fonte'].iloc[0]
+                        st.caption(f"**Fonte:** {fonte if pd.notna(fonte) else 'Não especificada'}")
+            else:
+                st.warning("⚠️ Nenhum dado disponível para a combinação selecionada.")
+        else:
+            st.info("Dados insuficientes para gerar o gráfico de comparação de indicadores.")
+    except Exception as e:
+        st.error(f"Erro ao gerar gráfico 1: {e}")
+
+    st.markdown("---")
+
+    try:
+        if not df_combined_ind.empty:
+            col1 = st.columns(1)[0]
+
+            with col1:
+                indicadores_disponiveis = sorted(df_combined_ind['Nome do Indicador'].unique())
+                indicador_selecionado = st.selectbox(
+                    "📋 Selecione o Indicador:",
+                    indicadores_disponiveis,
+                    key="indicador_select_comp_delta"
+                )
+
+            df_filtrado_ind = df_combined_ind[
+                (df_combined_ind['Nome do Indicador'] == indicador_selecionado) &
+                (df_combined_ind['UF'].isin(estados_selecionados))
+            ]
+
+            print(indicador_selecionado) 
+            print(anos_selecionados) 
+            print(estados_selecionados)
+            print(df_filtrado_ind["Ano"])
+
+            st.dataframe(df_filtrado_ind, use_container_width=True)
+
+            if "Delta" not in df_filtrado_ind.columns:
+                st.error("A coluna 'Delta' não existe no DataFrame filtrado!")
+                st.stop()
+
+            cores = [
+                "green" if valor > 0 else
+                "red" if valor < 0 else
+                "white" for valor in df_filtrado_ind["Delta"]
+            ]
+
+            fig = go.Figure(data=[
+                go.Bar(
+                    x=df_filtrado_ind["Ano"],
+                    y=df_filtrado_ind["Delta"],
+                    marker_color=cores,
+                    textposition='outside'
+                )
+            ])
+
+            fig.update_layout(
+                title="delta",
+                xaxis_title="Ano",
+                yaxis_title="Delta",
+                plot_bgcolor='rgba(0,0,0,0)',
+                paper_bgcolor='rgba(0,0,0,0)',
+                font_color='white'
+            )
+
+            st.plotly_chart(fig, use_container_width=True)
+
+
+        
+    except Exception as e:
+        st.error(f"Error ao gerar o gráfico 2: {e}")
+
+    st.markdown("---")
+
     if dados_excel and 'Comparação' in dados_excel:
         df_comparacao = dados_excel['Comparação']
         
-        st.subheader("🔄 Indicadores Comuns entre IBID, CLP e FIEC")
+        st.subheader("3. Indicadores Comuns entre IBID, CLP e FIEC")
         
         # Exibir tabela de comparação
         st.dataframe(df_comparacao, use_container_width=True)
@@ -1123,148 +1336,7 @@ with tab4:
         """)
 
     st.markdown("---")
-    st.subheader("6. Comparação de Indicadores - FIEC, CLP e IBID")
-    
-    try: 
-        # Melt dos dados para transformar colunas de posição e nota em linhas
-        # Colunas de posição
-        pos_cols = [col for col in df_comp_ind.columns if str(col).startswith('pos ')]
-        nota_cols = [col for col in df_comp_ind.columns if str(col).startswith('nota ')]
-        
-        # Melt posições
-        df_pos_melt = df_comp_ind.melt(
-            id_vars=['Tema Principal', 'UF', 'Origem', 'Nome do Indicador', 'Fonte', 'Descrição'],
-            value_vars=pos_cols,
-            var_name='Ano_pos',
-            value_name='Posição'
-        )
-        df_pos_melt['Ano'] = df_pos_melt['Ano_pos'].str.extract(r'(\d{4})').astype(int)
-        
-        # Melt notas
-        df_nota_melt = df_comp_ind.melt(
-            id_vars=['Tema Principal', 'UF', 'Origem', 'Nome do Indicador', 'Fonte', 'Descrição'],
-            value_vars=nota_cols,
-            var_name='Ano_nota',
-            value_name='Nota'
-        )
-        df_nota_melt['Ano'] = df_nota_melt['Ano_nota'].str.extract(r'(\d{4})').astype(int)
 
-        # Combinar posição e nota
-        df_combined_ind = pd.merge(
-            df_pos_melt[['Tema Principal', 'UF', 'Origem', 'Nome do Indicador', 'Fonte', 'Descrição', 'Ano', 'Posição']],
-            df_nota_melt[['Tema Principal', 'UF', 'Origem', 'Nome do Indicador', 'Ano', 'Nota']],
-            on=['Tema Principal', 'UF', 'Origem', 'Nome do Indicador', 'Ano'],
-            how='inner'
-        )
-        
-        # Converter para numérico
-        df_combined_ind['Posição'] = pd.to_numeric(df_combined_ind['Posição'], errors='coerce')
-        df_combined_ind['Nota'] = pd.to_numeric(df_combined_ind['Nota'], errors='coerce')
-        
-        # Remover NaN
-        df_combined_ind = df_combined_ind.dropna(subset=['Posição', 'Nota'])
-        
-        if not df_combined_ind.empty:
-            # Filtros
-            col1, col2 = st.columns(2)
-            
-            with col1:
-                indicadores_disponiveis = sorted(df_combined_ind['Nome do Indicador'].unique())
-                indicador_selecionado = st.selectbox(
-                    "📋 Selecione o Indicador:",
-                    indicadores_disponiveis,
-                    key="indicador_select_comp"
-                )
-            
-            with col2:
-                anos_disponiveis = sorted(df_combined_ind['Ano'].unique())
-                ano_selecionado = st.selectbox(
-                    "📅 Selecione o Ano:",
-                    anos_disponiveis,
-                    key="ano_select_comp"
-                )
-            
-            # Filtrar dados
-            df_filtrado_ind = df_combined_ind[
-                (df_combined_ind['Nome do Indicador'] == indicador_selecionado) &
-                (df_combined_ind['Ano'] == ano_selecionado)
-            ]
-
-            df_filtrado_ind = df_filtrado_ind.sort_values(by="Nota", ascending=False)
-
-            
-            if not df_filtrado_ind.empty:
-                # Criar gráfico de colunas agrupadas
-                fig_ind = px.bar(
-                    df_filtrado_ind,
-                    x='UF',
-                    y='Posição',
-                    color='Origem',
-                    title=f'{indicador_selecionado} - {ano_selecionado}',
-                    labels={'Posição': 'Posição', 'UF': 'Estado'},
-                    color_discrete_map={'CLP': '#3b82f6', 'IBID': '#10b981', 'FIEC': '#f59e0b'},
-                    barmode='group', 
-                    text='Nota',
-                    hover_data={
-                        'Posição': ':.0f',
-                        'Nota': ':.2f',
-                        'Origem': True,
-                        'UF': True
-                    }
-                )
-
-                fig_ind.update_traces(textposition='outside')
-                
-                fig_ind.update_layout(
-                    height=500,
-                    yaxis=dict(
-                        autorange='reversed',
-                        tickmode='linear',
-                        tick0=1,
-                        dtick=1,
-                        range=[0.5, 27.5]
-                    ),
-                    xaxis_tickangle=-0,
-                    showlegend=True,
-                    legend=dict(
-                        title="Instituição",
-                        orientation="h",
-                        yanchor="bottom",
-                        y=1.02,
-                        xanchor="right",
-                        x=1
-                    )
-                )
-                
-                st.plotly_chart(fig_ind, use_container_width=True)
-                
-                # Informações adicionais
-                st.markdown("---")
-                col1, col2 = st.columns(2)
-                
-                with col1:
-                    st.markdown("**📊 Estatísticas do Indicador**")
-                    melhor_estado = df_filtrado_ind.loc[df_filtrado_ind['Posição'].idxmin()]
-                    st.info(f"🏆 Melhor posição: **{melhor_estado['UF']}** ({melhor_estado['Origem']}) - Posição {melhor_estado['Posição']:.0f}")
-                    st.info(f"📈 Maior nota: **{df_filtrado_ind.loc[df_filtrado_ind['Nota'].idxmax(), 'UF']}** - {df_filtrado_ind['Nota'].max():.2f}")
-                
-                with col2:
-                    st.markdown("**ℹ️ Descrição**")
-                    if 'Descrição' in df_filtrado_ind.columns:
-                        descricao = df_filtrado_ind['Descrição'].iloc[0]
-                        st.write(descricao if pd.notna(descricao) else "Sem descrição disponível")
-                    
-                    if 'Fonte' in df_filtrado_ind.columns:
-                        fonte = df_filtrado_ind['Fonte'].iloc[0]
-                        st.caption(f"**Fonte:** {fonte if pd.notna(fonte) else 'Não especificada'}")
-            else:
-                st.warning("⚠️ Nenhum dado disponível para a combinação selecionada.")
-        else:
-            st.info("Dados insuficientes para gerar o gráfico de comparação de indicadores.")
-    except Exception as e:
-        st.error(f"Erro ao gerar gráfico 6: {e}")
-        import traceback
-        st.code(traceback.format_exc()) 
 # Footer
 st.markdown("---")
 st.markdown("""
