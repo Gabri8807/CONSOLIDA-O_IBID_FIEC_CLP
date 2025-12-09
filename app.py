@@ -177,7 +177,7 @@ def criar_grafico_cascata_delta(df, coluna_uf, coluna_delta):
     return fig
 
 # Título principal
-st.markdown('<h1 class="main-header">📊 Dashboard de Rankings</h1>', unsafe_allow_html=True)
+st.markdown('<h1 class="main-header">📊 Dashboard Consolidação </h1>', unsafe_allow_html=True)
 st.markdown('<p class="sub-header">Análise Comparativa: IBID, CLP e FIEC</p>', unsafe_allow_html=True)
 
 # Sidebar - Filtros
@@ -1118,27 +1118,27 @@ with tab2:
     colA, colB, colC = st.columns(3)
 
     with colA:
-        indicadores_disponiveis = sorted(df_combined_ind['Nome do Indicador'].unique())
+        temas_disponiveis = sorted(df_combined_ind['Tema Principal'].unique())
+        tema_global = st.selectbox(
+            "📚 Tema Principal",
+            temas_disponiveis,
+            key="filtro_global_tema"
+        )
+
+    with colB:
+        indicadores_disponiveis = sorted(df_combined_ind[df_combined_ind['Tema Principal'] == tema_global]['Nome do Indicador'].unique())
         indicador_global = st.selectbox(
             "📋 Indicador",
             indicadores_disponiveis,
             key="filtro_global_indicador"
         )
 
-    with colB:
+    with colC:
         anos_disponiveis = sorted(df_combined_ind['Ano'].unique())
         ano_global = st.selectbox(
             "📅 Ano",
             anos_disponiveis,
             key="filtro_global_ano"
-        )
-
-    with colC:
-        temas_disponiveis = sorted(df_combined_ind['Tema Principal'].unique())
-        tema_global = st.selectbox(
-            "📚 Tema Principal",
-            temas_disponiveis,
-            key="filtro_global_tema"
         )
 
     st.markdown("---")
