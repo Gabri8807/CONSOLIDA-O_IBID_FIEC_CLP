@@ -358,6 +358,7 @@ with tab0:
                         value_name='Valor'
                     )
                     df_ibid_melt['Ano'] = df_ibid_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                    
 
                 df_ibid_melt['Instituição'] = 'IBID'
                 df_ibid_melt['Valor'] = pd.to_numeric(df_ibid_melt['Valor'], errors='coerce')
@@ -417,9 +418,8 @@ with tab0:
                 chart_data_geral.append(df_fiec_filtrado)
             
             # ===== CRIAR GRÁFICO =====
-
             if estados_selecionados:
-                        st.info(f"📍 Exibindo dados para: {', '.join(estados_selecionados)}")
+                st.info(f"📍 Exibindo dados para: {', '.join(estados_selecionados)}")
             else:
                 st.warning("⚠️ Nenhum estado selecionado. Exibindo todos os estados.")
 
@@ -434,7 +434,7 @@ with tab0:
                     if metrica_selecionada == "Posição":
                         tooltip_format = '.0f'  # Sem casas decimais para posição
                     else:
-                        tooltip_format = '.3f'  # 3 casas decimais para Nota e Delta
+                        tooltip_format = '.2f'  # 2 casas decimais para Nota e Delta
                     
                     # Criar identificador único: Instituição + UF
                     if 'UF' in df_chart.columns:
@@ -483,8 +483,8 @@ with tab0:
                                     valor_formatado = f"{ultimo_valor:.0f}"
                                     delta_formatado = f"{variacao:+.0f}"
                                 else:
-                                    valor_formatado = f"{ultimo_valor:.3f}"
-                                    delta_formatado = f"{variacao:+.3f}"
+                                    valor_formatado = f"{ultimo_valor:.2f}"
+                                    delta_formatado = f"{variacao:+.2f}"
                                 
                                 st.metric(
                                     label=f"{inst} - {metrica_selecionada}",
@@ -595,6 +595,8 @@ with tab0:
                 if chart_data_temp:
                     df_combined = pd.concat(chart_data_temp, ignore_index=True)
                     df_combined = df_combined.dropna(subset=['Valor'])
+
+                    # st.dataframe(df_combined, use_container_width=True)
                     
                     # Calcular média por instituição (todos os anos)
                     df_media = df_combined.groupby('Instituição')['Valor'].mean().reset_index()
@@ -620,7 +622,7 @@ with tab0:
                                           scale=alt.Scale(domain=['CLP', 'IBID', 'FIEC'],
                                                         range=['#3b82f6', '#10b981', '#f59e0b']),
                                           legend=None),
-                            tooltip=['Instituição:N', alt.Tooltip('Valor:Q', format='.3f', title='Média')]
+                            tooltip=['Instituição:N', alt.Tooltip('Valor:Q', format='.2f', title='Média')]
                         ).properties(
                             title='Média de Posição',
                             height=350
@@ -638,7 +640,7 @@ with tab0:
                                           scale=alt.Scale(domain=['CLP', 'IBID', 'FIEC'],
                                                         range=['#3b82f6', '#10b981', '#f59e0b']),
                                           legend=None),
-                            tooltip=['Instituição:N', alt.Tooltip('Valor:Q', format='.3f', title='Média')]
+                            tooltip=['Instituição:N', alt.Tooltip('Valor:Q', format='.2f', title='Média')]
                         ).properties(
                             title='Média de Nota',
                             height=350
@@ -656,7 +658,7 @@ with tab0:
                                           scale=alt.Scale(domain=['CLP', 'IBID', 'FIEC'],
                                                         range=['#3b82f6', '#10b981', '#f59e0b']),
                                           legend=None),
-                            tooltip=['Instituição:N', alt.Tooltip('Valor:Q', format='.3f', title='Média')]
+                            tooltip=['Instituição:N', alt.Tooltip('Valor:Q', format='.2f', title='Média')]
                         ).properties(
                             title='Média de Delta',
                             height=350
@@ -669,7 +671,7 @@ with tab0:
                 
                 # Pivotar para melhor visualização
                 df_pivot = df_all_metrics.pivot(index='Instituição', columns='Métrica', values='Valor')
-                df_pivot = df_pivot.round(3)
+                df_pivot = df_pivot.round(2)
                 
                 # Reordenar colunas
                 df_pivot = df_pivot[['Posição', 'Nota', 'Delta']]
@@ -735,49 +737,124 @@ with tab0:
                 st.info("Dados de CLP Geral não disponíveis.")
         except Exception as e:
             st.error(f"Erro ao gerar gráfico 2: {e}")
-        
+
         st.subheader("3. Variação Delta (Mudança de Posição)")
-        
+
         try:
+            dfs_list = []
+            
+            # IBID
+            if 'IBID GERAL' in dados_excel:
+                df_ibid = dados_excel['IBID GERAL'].copy()
+                delta_cols = [col for col in df_ibid.columns if str(col).upper().startswith('DELTA')]
+                df_ibid_melt = df_ibid.melt(
+                    id_vars=['UF'] if 'UF' in df_ibid.columns else [],
+                    value_vars=delta_cols,
+                    var_name='Ano',
+                    value_name='Delta'
+                )
+                df_ibid_melt['Ano'] = df_ibid_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                df_ibid_melt['Instituição'] = 'IBID'
+                df_ibid_melt['Delta'] = pd.to_numeric(df_ibid_melt['Delta'], errors='coerce').fillna(0)
+                dfs_list.append(df_ibid_melt)
+            
+            # CLP
             if 'CLP Geral' in dados_excel:
                 df_clp_geral = dados_excel['CLP Geral']
                 delta_cols = [col for col in df_clp_geral.columns if col.startswith('delta')]
-                delta_anos = sorted([int(col.split()[-1]) for col in delta_cols])
+                df_clp_melt = df_clp_geral.melt(
+                    id_vars=['UF'],
+                    value_vars=delta_cols,
+                    var_name='Ano',
+                    value_name='Delta'
+                )
+                df_clp_melt['Ano'] = df_clp_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                df_clp_melt['Instituição'] = 'CLP'
+                df_clp_melt['Delta'] = pd.to_numeric(df_clp_melt['Delta'], errors='coerce').fillna(0)
+                dfs_list.append(df_clp_melt)
+            
+            # FIEC
+            if 'FIEC GERAL' in dados_excel:
+                df_fiec = dados_excel['FIEC GERAL'].copy()
+                delta_cols = [col for col in df_fiec.columns if str(col).upper().startswith('DELTA')]
+                df_fiec_melt = df_fiec.melt(
+                    id_vars=['UF'],
+                    value_vars=delta_cols,
+                    var_name='Ano',
+                    value_name='Delta'
+                )
+                df_fiec_melt['Ano'] = df_fiec_melt['Ano'].str.extract(r'(\d{4})').astype(int)
+                df_fiec_melt['Instituição'] = 'FIEC'
+                df_fiec_melt['Delta'] = pd.to_numeric(df_fiec_melt['Delta'], errors='coerce').fillna(0)
+                dfs_list.append(df_fiec_melt)
+            
+            # CONCATENAR
+            if dfs_list:
+                df_chart_delta = pd.concat(dfs_list, ignore_index=True)
                 
-                if not df_clp_geral.empty:
-                    delta_valores = df_clp_geral.iloc[0][delta_cols].values
+                if len(estados_selecionados) == 1:
+                    df_chart_delta = df_chart_delta[
+                        (df_chart_delta['UF'].isin(estados_selecionados)) &
+                        (df_chart_delta['Instituição'].isin(organizacoes_selecionadas))
+                    ]
+
+                    df_chart_delta = df_chart_delta.dropna(subset=['Delta'])
+                
+                    if not df_chart_delta.empty:
+                        fig = px.bar(
+                            df_chart_delta,
+                            x='Ano',
+                            y='Delta',
+                            color='Instituição',
+                            title=f'Variação Delta da Posição - {estados_selecionados[0]}',
+                            labels={'Delta': 'Variação de Posição', 'Ano': 'Ano'},
+                            color_discrete_map={
+                                'CLP': '#3b82f6',
+                                'IBID': '#10b981',
+                                'FIEC': '#f59e0b'
+                            },
+                            barmode='group',
+                            text='Delta',
+                            hover_data={
+                                'Delta': ':.2f',
+                                'Instituição': True,
+                                'Ano': True,
+                                'UF': True
+                            }
+                        )
+                        
+                        fig.update_traces(textposition='outside', texttemplate='%{text:.1f}')
+                        
+                        fig.update_layout(
+                            height=500,
+                            yaxis=dict(
+                                title="Delta",
+                                range=[df_chart_delta['Delta'].max() * -1.15, df_chart_delta['Delta'].max() * 1.15] 
+                            ),
+                            xaxis_tickangle=0,
+                            showlegend=True,
+                            yaxis_title="Variação de Posição",
+                            xaxis_title="Ano"
+                        )
+                        
+                        # Linha no zero
+                        fig.add_hline(y=0, line_dash="dash", line_color="gray", opacity=0.5)
+                        
+                        fig.update_xaxes(type='category')
+                        
+                        st.plotly_chart(fig, use_container_width=True)
+                    else:
+                        st.info("Dados insuficientes para gerar o gráfico de variação delta.")
+
+                elif len(estados_selecionados) > 1:
+                    st.warning("⚠️ Selecione um estado por vez.")
                 else:
-                    delta_valores = []
-                
-                chart_data_delta = []
-                for ano, delta in zip(delta_anos, delta_valores):
-                    chart_data_delta.append({'Ano': ano, 'Delta': delta, 'Instituição': 'CLP'})
-                
-                df_chart_delta = pd.DataFrame(chart_data_delta)
-                df_chart_delta['Delta'] = pd.to_numeric(df_chart_delta['Delta'], errors='coerce')
-                
-                if not df_chart_delta.empty:
-                    chart_delta = alt.Chart(df_chart_delta).mark_bar().encode(
-                        x=alt.X('Ano:O', title='Ano'),
-                        y=alt.Y('Delta:Q', title='Variação de Posição'),
-                        color=alt.condition(
-                            alt.datum.Delta > 0,
-                            alt.value('green'),  # Vermelho para piora (posição aumenta)
-                            alt.value('red')  # Verde para melhora (posição diminui)
-                        ),
-                        tooltip=['Ano', 'Delta']
-                    ).properties(
-                        title='Variação Delta da Posição (CLP)',
-                        height=400
-                    ).interactive()
-                    
-                    st.altair_chart(chart_delta, use_container_width=True)
-                else:
-                    st.info("Dados insuficientes para gerar o gráfico de variação delta.")
+                    st.warning("⚠️ Nenhum estado selecionado. Selecione algum estado.")
             else:
-                st.info("Dados de CLP Geral não disponíveis.")
+                st.info("Dados não disponíveis.")
+                
         except Exception as e:
-            st.error(f"Erro ao gerar gráfico 4: {e}")
+            st.error(f"Erro ao gerar gráfico 3: {e}")
         
         # ===== GRÁFICO 5: Tabela Geral =====
         st.subheader("4. Tabela Geral de Indicadores")
@@ -786,7 +863,7 @@ with tab0:
             if 'Geral' in dados_excel:
                 df_geral = dados_excel['Geral']
                 if not df_geral.empty:
-                    st.dataframe(df_geral.drop('SUBINDICADOR', axis=1), use_container_width=True)
+                    st.dataframe(df_geral, use_container_width=True)
                 else:
                     st.info("Nenhum dado disponível para a tabela geral.")
             else:
@@ -803,7 +880,9 @@ with tab1:
             if 'IBID_PILARES_UF' in dados_excel:
                 df_ibid_pilar = dados_excel['IBID_PILARES_UF'].copy()
                 df_ibid_pilar['Organização'] = 'IBID'
-            
+                df_ibid_pilar = df_ibid_pilar.drop('Pos.', axis=1)
+
+
             # Processar CLP Pilar
             if 'CLP Pilar' in dados_excel:
                 df_clp_pilar = dados_excel['CLP Pilar'].copy()
@@ -835,7 +914,6 @@ with tab1:
             if not df_final.empty:
                 # ===== VISUALIZAÇÃO 1: Comparação de Notas por Pilar =====
                 st.subheader("1. Comparação de Notas por Pilar e Organização")
-                
                 # Filtrar dados
                 df_pilar_filtrado = df_final[
                     (df_final['PILAR'].isin(pilares_selecionados)) &
@@ -847,30 +925,34 @@ with tab1:
                 ]
 
                 if not df_pilar_filtrado.empty:
+                    # Criar identificador único: Instituição + Pilar
+                    df_pilar_filtrado['Inst_Pilar'] = df_pilar_filtrado['Organização'] + ' - ' + df_pilar_filtrado['PILAR']
+                    
                     # Ordenar por nota (maior para menor)
-                    df_pilar_filtrado = df_pilar_filtrado.sort_values('Nota', ascending=False)
+                    df_pilar_filtrado = df_pilar_filtrado.sort_values(by='Nota', ascending=False)
 
                     # Gráfico de colunas agrupadas
                     fig_pilar = px.bar(
                         df_pilar_filtrado,
                         x='UF',
                         y='Nota',
-                        color='Organização',
-                        title=f'{pilares_selecionados[0]} - {anos_selecionados[0]}',
+                        color='Inst_Pilar', 
+                        title=f'Comparação de Pilares - {anos_selecionados[0]}',
                         labels={'Nota': 'Nota', 'UF': 'Estado'},
-                        color_discrete_map={'CLP': '#3b82f6', 'IBID': '#10b981'},
                         barmode='group',
                         text='Nota',
                         hover_data={
                             'Nota': ':.2f',
                             'Organização': True,
-                            'UF': True
+                            'PILAR': True,
+                            'UF': True,
+                            'Inst_Pilar': False 
                         }
                     )
                     
                     fig_pilar.update_traces(
                         textposition='outside',
-                        texttemplate='%{text:.1f}'  # Formata o texto com 1 casa decimal
+                        texttemplate='%{text:.1f}'
                     )
                     
                     fig_pilar.update_layout(
@@ -879,16 +961,16 @@ with tab1:
                             title="Nota",
                             range=[0, df_pilar_filtrado['Nota'].max() * 1.15] 
                         ),
-                        xaxis_tickangle=-0,  # Inclina os estados para melhor legibilidade
+                        xaxis_tickangle=-0,
                         xaxis_title="Estado",
                         showlegend=True,
                         legend=dict(
-                            title="Instituição",
-                            orientation="h",
-                            yanchor="bottom",
-                            y=1.02,
-                            xanchor="right",
-                            x=1
+                            title="Instituição - Pilar",
+                            orientation="v",
+                            yanchor="top",
+                            y=1,
+                            xanchor="left",
+                            x=1.02
                         )
                     )
                     
@@ -902,26 +984,27 @@ with tab1:
                     
                     with col1:
                         maior_nota = df_pilar_filtrado.loc[df_pilar_filtrado['Nota'].idxmax()]
-                        st.success(f"🏆 **Maior Nota**  \n{maior_nota['UF']} ({maior_nota['Organização']})  \nNota: {maior_nota['Nota']:.2f}")
+                        st.success(f"🏆 **Maior Nota**  \n{maior_nota['UF']} ({maior_nota['Inst_Pilar']})  \nNota: {maior_nota['Nota']:.2f}")
                     
                     with col2:
                         menor_nota = df_pilar_filtrado.loc[df_pilar_filtrado['Nota'].idxmin()]
-                        st.error(f"📉 **Menor Nota**  \n{menor_nota['UF']} ({menor_nota['Organização']})  \nNota: {menor_nota['Nota']:.2f}")
+                        st.error(f"📉 **Menor Nota**  \n{menor_nota['UF']} ({menor_nota['Inst_Pilar']})  \nNota: {menor_nota['Nota']:.2f}")
                     
                     with col3:
-                        media_geral = df_pilar_filtrado['Nota'].mean()
-                        st.info(f"📊 **Média Geral**  \nNota: {media_geral:.2f}")
+                        pi_row = df_pilar_filtrado.loc[df_pilar_filtrado['UF'] == 'PI'].iloc[0]
+                        st.info(f"📊 **Nota do Piauí**  \n{pi_row['UF']} ({pi_row['Inst_Pilar']})  \nNota: {pi_row['Nota']:.2f}")
+
                     
                     # Comparação por Organização
                     st.markdown("---")
                     st.markdown("**🏢 Desempenho por Organização**")
                     
-                    cols_inst = st.columns(len(df_pilar_filtrado['Organização'].unique()))
+                    cols_inst = st.columns(len(df_pilar_filtrado['Inst_Pilar'].unique()))
                     
-                    for idx, inst in enumerate(sorted(df_pilar_filtrado['Organização'].unique())):
+                    for idx, inst in enumerate(sorted(df_pilar_filtrado['Inst_Pilar'].unique())):
                         with cols_inst[idx]:
                             st.markdown(f"**{inst}**")
-                            df_inst = df_pilar_filtrado[df_pilar_filtrado['Organização'] == inst]
+                            df_inst = df_pilar_filtrado[df_pilar_filtrado['Inst_Pilar'] == inst]
                             
                             nota_media = df_inst['Nota'].mean()
                             num_estados = len(df_inst)
@@ -931,88 +1014,72 @@ with tab1:
                     
                     # Tabela detalhada
                     with st.expander("📋 Ver tabela completa"):
-                        df_tabela = df_pilar_filtrado[['UF', 'Organização', 'Nota', 'Pos.']].copy()
+                        df_tabela = df_pilar_filtrado[['UF', 'Organização', 'Inst_Pilar', 'Nota']].copy()
                         df_tabela['Nota'] = df_tabela['Nota'].round(2)
                         df_tabela = df_tabela.sort_values('Nota', ascending=False)
                         st.dataframe(df_tabela, use_container_width=True, hide_index=True)
                 
                 else:
-                    st.warning("⚠️ Nenhum dado disponível para a seleção atual.")
-                
-                # ===== VISUALIZAÇÃO 2: Evolução Temporal =====
-                st.markdown("---")
-                st.subheader("2. Evolução Temporal das Notas")
-                
-                # Filtrar por estados selecionados
-                if estados_selecionados:
-                    df_evolucao = df_final[
-                        (df_final['PILAR'].isin(pilares_selecionados)) &
-                        (df_final['UF'].isin(estados_selecionados)) &
-                        (
-                            df_final['TIPO'].isna() |
-                            (df_final['TIPO'] == 'Dados Normalizados')
-                        )
-                    ]
-                    
-                    if not df_evolucao.empty:
-                        # Criar identificador único: Organização + UF
-                        df_evolucao['Label'] = df_evolucao['Organização'] + ' - ' + df_evolucao['UF']
-                        
-                        chart_evolucao = alt.Chart(df_evolucao).mark_line(point=True, size=2).encode(
-                            x=alt.X('ANO:O', title='Ano', axis=alt.Axis(labelAngle=0)),
-                            y=alt.Y('Nota:Q', title='Nota'),
-                            color=alt.Color('Label:N', legend=alt.Legend(title="Estado/Organização")),
-                            tooltip=['ANO:O', 'Organização:N', 'UF:N', alt.Tooltip('Nota:Q', format='.2f')]
-                        ).properties(
-                            title=f'Evolução das Notas - {pilares_selecionados[0]}',
-                            height=400
-                        ).interactive()
-                        
-                        st.altair_chart(chart_evolucao, use_container_width=True)
-                    else:
-                        st.info("📍 Selecione estados na barra lateral para visualizar a evolução temporal.")
-                else:
-                    st.info("📍 Selecione estados na barra lateral para visualizar a evolução temporal.")
+                    st.warning("⚠️ Selecione a organização e indicador no filtro lateral.")
                 
                 # ===== VISUALIZAÇÃO 3: Ranking Geral dos Pilares =====
                 st.markdown("---")
-                st.subheader("3. Ranking Geral de Pilares por Estado")
-                
-                # Permitir seleção de estado
-                estado_rank = st.selectbox(
-                    "🗺️ Selecione o Estado:",
-                    sorted(df_final['UF'].unique()),
-                    key="estado_ranking"
-                )
+                st.subheader("2. Ranking Geral de Pilares por Estado")
                 
                 df_estado = df_final[
-                    (df_final['UF'] == estado_rank) &
+                    (df_final['UF'].isin(estados_selecionados)) &
                     (df_final['ANO'].isin(anos_selecionados)) & 
                     (
                         df_final['TIPO'].isna() |
                         (df_final['TIPO'] == 'Dados Normalizados')                        
                     )
                 ]
-                
+
+                if len(estados_selecionados) > 1:
+                    st.warning("⚠️ Mais de um estado selecionado. Será mostrado apenas o primeiro: " + estados_selecionados[0])
+
+                df_estado = df_final[
+                    (df_final['UF'] == estados_selecionados[0]) &
+                    (df_final['ANO'].isin(anos_selecionados)) & 
+                    (
+                        df_final['TIPO'].isna() |
+                        (df_final['TIPO'] == 'Dados Normalizados')                        
+                    )
+                ].copy()
+
                 if not df_estado.empty:
-                    df_estado = df_estado.sort_values('Nota', ascending=False)
+                    # Agrupar para evitar duplicatas (média se houver múltiplos valores)
+                    df_estado_grouped = df_estado.groupby(['PILAR', 'Organização'])['Nota'].mean().reset_index()
+                    
+                    # Ordenar por nota (descendente)
+                    df_estado_grouped = df_estado_grouped.sort_values('Nota', ascending=False)
                     
                     fig_ranking = px.bar(
-                        df_estado,
+                        df_estado_grouped,
                         x='PILAR',
                         y='Nota',
                         color='Organização',
-                        title=f'Ranking de Pilares - {estado_rank} ({anos_selecionados[0]})',
+                        title=f'Ranking de Pilares - {estados_selecionados[0]} ({anos_selecionados[0]})',
                         labels={'Nota': 'Nota', 'PILAR': 'Pilar'},
                         color_discrete_map={'CLP': '#3b82f6', 'IBID': '#10b981'},
                         barmode='group',
                         text='Nota'
                     )
                     
-                    fig_ranking.update_traces(textposition='outside', texttemplate='%{text:.1f}')
+                    fig_ranking.update_traces(
+                        textposition='outside', 
+                        texttemplate='%{text:.1f}'
+                    )
+                    
                     fig_ranking.update_layout(
-                        height=400,
-                        xaxis_tickangle=-45
+                        height=500,
+                        yaxis=dict(
+                            title='Nota',
+                            range=[0, df_estado_grouped['Nota'].max() * 1.20]  # 20% extra para os rótulos
+                        ),
+                        xaxis_tickangle=-45,
+                        xaxis_title="Pilar",
+                        showlegend=True
                     )
                     
                     st.plotly_chart(fig_ranking, use_container_width=True)
@@ -1144,7 +1211,115 @@ with tab2:
     st.markdown("---")
 
 
-    st.subheader("1. Comparação de Indicadores (Nota) - FIEC, CLP e IBID")
+    try:
+        if not df_combined_ind.empty:
+            st.subheader("1. Nota e Posição por Tema e Estado")
+            
+            df_filtrado_tema = df_combined_ind[
+                (df_combined_ind['Tema Principal'] == tema_global) &
+                (df_combined_ind['UF'].isin(estados_selecionados))
+            ]
+            
+            if "Nota" not in df_filtrado_tema.columns:
+                st.error("A coluna 'Nota' não existe no DataFrame filtrado!")
+                st.stop()
+            
+            indicadores_no_tema = df_filtrado_tema['Nome do Indicador'].unique()
+            num_indicadores = len(indicadores_no_tema)
+            
+            with st.expander(f"ℹ️ {num_indicadores} Indicador(es) neste tema"):
+                for idx, ind in enumerate(indicadores_no_tema, 1):
+                    st.write(f"{idx}. {ind}")
+            
+            df_filtrado_tema = df_filtrado_tema.copy()
+            df_filtrado_tema['Org_Indicador'] = df_filtrado_tema['Organização'] + ' - ' + df_filtrado_tema['Nome do Indicador']
+            
+            color_map_base = {
+                'CLP': '#3b82f6', 
+                'IBID': '#10b981',  
+                'FIEC': '#f59e0b'  
+            }
+            
+            color_map = {}
+            for org in df_filtrado_tema['Organização'].unique():
+                indicadores_org = df_filtrado_tema[df_filtrado_tema['Organização'] == org]['Nome do Indicador'].unique()
+                base_color = color_map_base.get(org, '#888888')
+                
+                for idx, ind in enumerate(indicadores_org):
+                    key = f"{org} - {ind}"
+                    color_map[key] = base_color
+            
+            fig = px.bar(
+                df_filtrado_tema,
+                x='Ano',
+                y='Nota',
+                color='Org_Indicador',
+                title=f'Nota por Tema: {tema_global}',
+                labels={'Nota': 'Nota', 'Ano': 'Ano', 'Org_Indicador': 'Organização - Indicador'},
+                color_discrete_map=color_map,
+                barmode='group',
+                text='Nota',
+                hover_data={
+                    'Nota': ':.2f',
+                    'Posição': ':.0f',
+                    'Organização': True,
+                    'Nome do Indicador': True,
+                    'Ano': True,
+                    'UF': True,
+                    'Org_Indicador': False 
+                }
+            )
+            
+            fig.update_traces(textposition='outside', texttemplate='%{text:.1f}')
+            
+            fig.update_layout(
+                height=600,
+                xaxis_tickangle=0,
+                showlegend=True,
+                legend=dict(
+                    title="Organização - Indicador",
+                    orientation="v", 
+                    yanchor="top",
+                    y=1,
+                    xanchor="left",
+                    x=1.02
+                ),
+                yaxis_title="Nota",
+                xaxis_title="Ano",
+                yaxis=dict(
+                    range=[0, df_filtrado_tema['Nota'].max() * 1.15]
+                )
+            )
+            
+            fig.update_xaxes(type='category')
+            
+            st.plotly_chart(fig, use_container_width=True)
+            
+            st.markdown("---")
+            st.markdown("**📊 Estatísticas por Organização no Tema**")
+            
+            cols = st.columns(len(df_filtrado_tema['Organização'].unique()))
+            
+            for idx, org in enumerate(sorted(df_filtrado_tema['Organização'].unique())):
+                with cols[idx]:
+                    st.markdown(f"**{org}**")
+                    df_org = df_filtrado_tema[df_filtrado_tema['Organização'] == org]
+                    
+                    # Maior nota da organização
+                    maior_nota = df_org.loc[df_org['Nota'].idxmax()]
+                    st.info(f"🏆 Melhor: {maior_nota['Nota']:.2f}  \n📅 {maior_nota['Ano']:.0f}  \n📋 {maior_nota['Nome do Indicador'][:30]}...")
+                    
+                    # Média geral
+                    media = df_org['Nota'].mean()
+                    st.metric("Média Geral", f"{media:.2f}")
+            
+            # Tabela detalhada
+            st.markdown("---")
+            
+    except Exception as e:
+        st.error(f"Erro ao gerar o gráfico de notas por tema: {e}")
+
+    st.subheader("2. Comparação de Indicadores (Nota) - FIEC, CLP e IBID")
 
     try: 
         if not df_combined_ind.empty:
@@ -1220,9 +1395,9 @@ with tab2:
                 
                 with col3:
                     # Melhor posição
-                    melhor_posicao_row = df_filtrado_ind.loc[df_filtrado_ind['Posição'].idxmin()]
-                    st.info(f"🥇 **Melhor Posição**  \n{melhor_posicao_row['UF']} ({melhor_posicao_row['Organização']})  \nPosição: {melhor_posicao_row['Posição']:.0f}º  \nNota: {melhor_posicao_row['Nota']:.2f}")
-                
+                    pi_row = df_filtrado_ind.loc[df_filtrado_ind['UF'] == 'PI'].iloc[0]
+                    st.info(f"🥇 **Posição e Nota - PI**  \n{pi_row['UF']} ({pi_row['Organização']})  \nPosição: {pi_row['Posição']:.0f}º  \nNota: {pi_row['Nota']:.2f}")
+
                 # Análise por Organização
                 st.markdown("---")
                 st.markdown("**📊 Desempenho por Organização**")
@@ -1277,7 +1452,7 @@ with tab2:
 
     try:
         if not df_combined_ind.empty:
-            st.subheader("2. Variação do Delta por Tema")
+            st.subheader("3. Variação do Delta por Tema")
       
             # Filtrar dados por Tema Principal e estados selecionados
             df_filtrado_tema = df_combined_ind[
@@ -1299,7 +1474,9 @@ with tab2:
                     st.write(f"{idx}. {ind}")
             
             # Mostrar DataFrame filtrado
-            st.dataframe(df_filtrado_tema, use_container_width=True)
+            df_filtrado_tema_copy = df_filtrado_tema.copy()
+            df_filtrado_tema_copy["Ano"] = df_filtrado_tema_copy["Ano"].astype(str)
+            st.dataframe(df_filtrado_tema_copy, use_container_width=True)
             
             # Criar uma coluna auxiliar que combina Organização, Indicador e sinal do Delta
             df_filtrado_tema = df_filtrado_tema.copy()
@@ -1430,115 +1607,6 @@ with tab2:
         st.code(traceback.format_exc)
 
     st.markdown("---")
-
-    try:
-        if not df_combined_ind.empty:
-            st.subheader("3. Nota e Posição por Tema e Estado")
-            
-            df_filtrado_tema = df_combined_ind[
-                (df_combined_ind['Tema Principal'] == tema_global) &
-                (df_combined_ind['UF'].isin(estados_selecionados))
-            ]
-            
-            if "Nota" not in df_filtrado_tema.columns:
-                st.error("A coluna 'Nota' não existe no DataFrame filtrado!")
-                st.stop()
-            
-            indicadores_no_tema = df_filtrado_tema['Nome do Indicador'].unique()
-            num_indicadores = len(indicadores_no_tema)
-            
-            with st.expander(f"ℹ️ {num_indicadores} Indicador(es) neste tema"):
-                for idx, ind in enumerate(indicadores_no_tema, 1):
-                    st.write(f"{idx}. {ind}")
-            
-            df_filtrado_tema = df_filtrado_tema.copy()
-            df_filtrado_tema['Org_Indicador'] = df_filtrado_tema['Organização'] + ' - ' + df_filtrado_tema['Nome do Indicador']
-            
-            color_map_base = {
-                'CLP': '#3b82f6', 
-                'IBID': '#10b981',  
-                'FIEC': '#f59e0b'  
-            }
-            
-            color_map = {}
-            for org in df_filtrado_tema['Organização'].unique():
-                indicadores_org = df_filtrado_tema[df_filtrado_tema['Organização'] == org]['Nome do Indicador'].unique()
-                base_color = color_map_base.get(org, '#888888')
-                
-                for idx, ind in enumerate(indicadores_org):
-                    key = f"{org} - {ind}"
-                    color_map[key] = base_color
-            
-            fig = px.bar(
-                df_filtrado_tema,
-                x='Ano',
-                y='Nota',
-                color='Org_Indicador',
-                title=f'Nota por Tema: {tema_global}',
-                labels={'Nota': 'Nota', 'Ano': 'Ano', 'Org_Indicador': 'Organização - Indicador'},
-                color_discrete_map=color_map,
-                barmode='group',
-                text='Nota',
-                hover_data={
-                    'Nota': ':.2f',
-                    'Posição': ':.0f',
-                    'Organização': True,
-                    'Nome do Indicador': True,
-                    'Ano': True,
-                    'UF': True,
-                    'Org_Indicador': False 
-                }
-            )
-            
-            fig.update_traces(textposition='outside', texttemplate='%{text:.1f}')
-            
-            fig.update_layout(
-                height=600,
-                xaxis_tickangle=0,
-                showlegend=True,
-                legend=dict(
-                    title="Organização - Indicador",
-                    orientation="v", 
-                    yanchor="top",
-                    y=1,
-                    xanchor="left",
-                    x=1.02
-                ),
-                yaxis_title="Nota",
-                xaxis_title="Ano",
-                yaxis=dict(
-                    range=[0, df_filtrado_tema['Nota'].max() * 1.15]
-                )
-            )
-            
-            fig.update_xaxes(type='category')
-            
-            st.plotly_chart(fig, use_container_width=True)
-            
-            st.markdown("---")
-            st.markdown("**📊 Estatísticas por Organização no Tema**")
-            
-            cols = st.columns(len(df_filtrado_tema['Organização'].unique()))
-            
-            for idx, org in enumerate(sorted(df_filtrado_tema['Organização'].unique())):
-                with cols[idx]:
-                    st.markdown(f"**{org}**")
-                    df_org = df_filtrado_tema[df_filtrado_tema['Organização'] == org]
-                    
-                    # Maior nota da organização
-                    maior_nota = df_org.loc[df_org['Nota'].idxmax()]
-                    st.info(f"🏆 Melhor: {maior_nota['Nota']:.2f}  \n📅 {maior_nota['Ano']:.0f}  \n📋 {maior_nota['Nome do Indicador'][:30]}...")
-                    
-                    # Média geral
-                    media = df_org['Nota'].mean()
-                    st.metric("Média Geral", f"{media:.2f}")
-            
-            # Tabela detalhada
-            st.markdown("---")
-            
-    except Exception as e:
-        st.error(f"Erro ao gerar o gráfico de notas por tema: {e}")
-
 
     try:
         if not df_combined_ind.empty:
@@ -1697,42 +1765,8 @@ with tab2:
         st.subheader("5. Indicadores Comuns entre IBID, CLP e FIEC")
         
         # Exibir tabela de comparação
-        st.dataframe(df_comparacao, use_container_width=True)
-        
-        # Análise comparativa
-        if len(organizacoes_selecionadas) >= 2:
-            st.markdown("---")
-            st.subheader("📊 Análise Comparativa")
-            
-            col1, col2 = st.columns(2)
-            
-            with col1:
-                st.markdown("**Distribuição de Indicadores**")
-                if 'Instituição' in df_comparacao.columns:
-                    fig = px.pie(
-                        df_comparacao,
-                        names='Instituição',
-                        title='Proporção de Indicadores por Instituição'
-                    )
-                    st.plotly_chart(fig, use_container_width=True)
-            
-            with col2:
-                st.markdown("**Fontes de Dados**")
-                if 'Fonte' in df_comparacao.columns:
-                    fontes = df_comparacao['Fonte'].value_counts().reset_index()
-                    fontes.columns = ['Fonte', 'Quantidade']
-                    fig = px.bar(
-                        fontes,
-                        x='Fonte',
-                        y='Quantidade',
-                        title='Indicadores por Fonte'
-                    )
-                    st.plotly_chart(fig, use_container_width=True)
-        
-        # Tabela de ranking comparativo
-        # st.markdown("---")
-        # st.subheader("🏆 Ranking Comparativo Geral")
-        # st.info("Esta seção mostrará o ranking consolidado quando todos os dados estiverem carregados")
+        drop_cols = [col for col in df_comparacao.columns if str(col).upper().startswith('POS') or str(col).upper().startswith('NOTA')]
+        st.dataframe(df_comparacao.drop(drop_cols, axis=1), use_container_width=True)
     
     else:
         st.info("📁 Faça upload do arquivo Excel com a planilha 'Comparação' para visualizar os dados")
